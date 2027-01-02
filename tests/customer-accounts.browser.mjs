@@ -14,7 +14,7 @@ const phone = i => '+964750000' + String(i).padStart(4, '0');
 const customer = (i, extra = {}) => ({id: id(i), code: 'GC-' + i, gc_code: 'GC-' + i, normalized_gc_code: 'GC-' + i,
   name: 'Customer ' + i, phone: phone(i), whatsapp_phone: null, auth_user_id: null, is_active: true, ...extra});
 const dir = i => fixtures.customer_directory.find(c => c.id === id(i));
-const linkOf = (i, made, extra) => ({id: 'link-' + i, directory_customer_id: id(i), created_at: time(made), expires_at: time(made - 30), used_at: null, revoked_at: null, ...extra});
+const linkOf = (i, made, extra) => ({id: 'link-' + i, directory_customer_id: id(i), phone: phone(i), created_at: time(made), expires_at: time(made - 30), used_at: null, revoked_at: null, ...extra});
 const line = (n, who, load, age, extra) => ({id: id(8000 + n), directory_customer_id: id(who), load_id: id(9000 + load), pieces: 0,
   physical_boxes: extra.boxes ?? 0, shared: 0, expected: 0, scanned: 0, erbil_arrived_at: null, delivered_at: null, created_at: time(age), ...extra});
 
@@ -350,7 +350,7 @@ async function correctedContact() {
   await openList();
   await send(501).waitFor();
   assert.equal(await whatsapp(501).count(), 0, 'the link made for the old number is not offered');
-  assert.match(await words(row(501).locator('[data-gca-state]')), /هێشتا بەکار نەهاتووە/);
+  assert.match(await words(row(501).locator('[data-gca-state]')), /چیتر کار ناکات/, 'and it opens nothing any more');
   await whatsapp(502).click();
   assert.deepEqual((await handoffs()).map(h => h.to), ['9647500000502'], 'an unchanged customer keeps the link');
   await send(501).click();

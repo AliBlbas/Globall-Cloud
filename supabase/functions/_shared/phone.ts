@@ -34,3 +34,9 @@ export function importPhone(value: unknown): string | null {
   if (/^\+964[07]/.test(s) && !/^\+9647\d{9}$/.test(s)) return null
   return /^\+[1-9]\d{7,14}$/.test(s) ? s : null
 }
+
+// Whether a number is still one of this customer's own, in whatever spelling.
+export function isNumberOf(customer: { phone?: unknown, phone2?: unknown, whatsapp_phone?: unknown }, number: unknown): boolean {
+  const wanted = importPhone(number)
+  return wanted !== null && [customer.whatsapp_phone, customer.phone, customer.phone2].some((own) => importPhone(own) === wanted)
+}

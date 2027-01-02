@@ -1,7 +1,7 @@
 import { manualRate, MarketError } from '../_shared/iqd-market.ts'
 import type { SupabaseClient } from 'npm:@supabase/supabase-js@2'
 import { assuredUser } from '../_shared/assured-user.ts'
-import { asciiDigits, importPhone } from '../_shared/phone.ts'
+import { asciiDigits, importPhone, isNumberOf } from '../_shared/phone.ts'
 import { createClient } from 'npm:@supabase/supabase-js@2'
 
 type Kind = 'customer' | 'customer_match' | 'staff' | 'receipt' | 'log' | 'shipment' | 'task' | 'finance' | 'pricing' | 'quote' | 'quote_requests' | 'notification' | 'notification_delivery' | 'chat'
@@ -1104,7 +1104,7 @@ async function onboardingCustomers(client: SupabaseClient) {
   const rows: any[] = []
   for (let from = 0; ; from += 1000) {
     const { data, error } = await client.from('customer_directory')
-      .select('id,code,gc_code,normalized_gc_code,name,phone,whatsapp_phone,auth_user_id,is_active,created_at')
+      .select('id,code,gc_code,normalized_gc_code,name,phone,phone2,whatsapp_phone,auth_user_id,is_active,created_at')
       .order('created_at', { ascending: true }).order('id').range(from, from + 999)
     if (error) throw error
     rows.push(...(data ?? []))
@@ -1234,14 +1234,14 @@ async function invitationHistory(client: SupabaseClient, ids?: string[]) {
   const now = Date.now()
   for (let from = 0; ; from += 1000) {
     let query = client.from('customer_activation_links')
-      .select('directory_customer_id,created_at,expires_at,used_at,revoked_at')
+      .select('directory_customer_id,phone,created_at,expires_at,used_at,revoked_at')
     if (ids) query = query.in('directory_customer_id', ids)
     const { data, error } = await query.order('created_at', { ascending: false }).order('id', { ascending: false }).range(from, from + 999)
     if (error) throw error
     for (const r of data ?? []) {
       const k = String(r.directory_customer_id)
       // The newest link decides whether one is still waiting to be opened.
-      const cur = links.get(k) ?? { links: 0, last_sent_at: r.created_at, expires_at: r.expires_at, open: !r.used_at && !r.revoked_at && Date.parse(String(r.expires_at)) > now, activated_at: null }
+      const cur = links.get(k) ?? { links: 0, phone: r.phone, last_sent_at: r.created_at, expires_at: r.expires_at, open: !r.used_at && !r.revoked_at && Date.parse(String(r.expires_at)) > now, activated_at: null }
       cur.links += 1
       if (r.used_at && (!cur.activated_at || String(r.used_at) > String(cur.activated_at))) cur.activated_at = r.used_at
       links.set(k, cur)
@@ -1327,6 +1327,12 @@ async function listInvites(client: SupabaseClient, payload: JsonRecord) {
   const [customers, links, goods, signedIn] = await Promise.all([onboardingCustomers(client), invitationHistory(client),
     short ? customerGoods(client) : null, short ? signedInAccounts(client) : null])
   const shared = sharedInviteNumbers(customers)
+  // As in customer-activate: a link whose number is no longer the customer's opens nothing.
+  const inviteOf = (c: any) => {
+    if (!links.has(String(c.id))) return null
+    const { phone, ...invite } = links.get(String(c.id))
+    return { ...invite, open: invite.open && isNumberOf(c, phone) }
+  }
   const listed = !goods || !signedIn ? customers : customers
     .filter((c) => c.is_active === true && goods.has(String(c.id)) && !links.get(String(c.id))?.activated_at && !signedIn.has(String(c.auth_user_id)))
     .sort((a, b) => {
@@ -1356,7 +1362,7 @@ async function listInvites(client: SupabaseClient, payload: JsonRecord) {
       phone: importPhone(c.whatsapp_phone) ?? importPhone(c.phone), raw_phone: txt(c.phone),
       shared_phone: shared.has(importPhone(c.whatsapp_phone) ?? importPhone(c.phone) ?? ''),
       has_account: Boolean(c.auth_user_id), is_active: c.is_active === true,
-      invite: links.get(String(c.id)) ?? null,
+      invite: inviteOf(c),
       ...(gallery.has(String(c.id)) ? { gallery:gallery.get(String(c.id)) } : {}),
       ...(goods ? { goods: PLACES.flatMap((place) => goods.get(String(c.id))?.places.get(place) ?? []) } : {}),
     })),

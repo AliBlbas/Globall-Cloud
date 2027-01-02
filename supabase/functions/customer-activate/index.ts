@@ -8,9 +8,11 @@
  *
  * The token is never stored: only its SHA-256 (customer_activation_links).
  * A link is claimed atomically, works once, and expires (30 days after it is made).
+ * It also ends when the number it was sent to is no longer the customer's.
  * Public endpoint (verify_jwt = false, like customer-gc-login) with rate limits
  * per IP and per link.
  */
+import { isNumberOf } from '../_shared/phone.ts'
 import { createClient } from 'npm:@supabase/supabase-js@2'
 
 type Json = Record<string, unknown>
@@ -71,26 +73,28 @@ function linkState(link: any, now = Date.now()) {
   return null
 }
 
-async function customerOf(link: any) {
+async function customerOf(link: any): Promise<{ customer?: any, bad?: string }> {
   const { data, error } = await service.from('customer_directory')
-    .select('id,code,gc_code,name,auth_user_id,is_active').eq('id', String(link.directory_customer_id)).maybeSingle()
+    .select('id,code,gc_code,name,phone,phone2,whatsapp_phone,auth_user_id,is_active').eq('id', String(link.directory_customer_id)).maybeSingle()
   if (error) throw error
   // The customer must still be active and still own the account the link was made for.
-  if (!data || data.is_active !== true || String(data.auth_user_id || '') !== String(link.auth_user_id)) return null
-  return data
+  if (!data || data.is_active !== true || String(data.auth_user_id || '') !== String(link.auth_user_id)) return { bad: 'link_invalid' }
+  // A number that was corrected or removed since may belong to someone else, who still has the message.
+  if (!isNumberOf(data, link.phone)) return { bad: 'link_expired' }
+  return { customer: data }
 }
 
-const LINK_COLUMNS = 'id,directory_customer_id,auth_user_id,expires_at,used_at,revoked_at'
+const LINK_COLUMNS = 'id,directory_customer_id,auth_user_id,phone,expires_at,used_at,revoked_at'
 const gcOf = (c: any) => String(c?.gc_code || c?.code || '').toUpperCase()
+const refuse = (req: Request, code: string) => json(req, { error: 'This link cannot be used.', code }, code === 'link_invalid' ? 404 : 410)
 
 async function peek(req: Request, hash: string) {
   const { data: link, error } = await service.from('customer_activation_links').select(LINK_COLUMNS).eq('token_hash', hash).maybeSingle()
   if (error) throw error
-  if (!link) return json(req, { error: 'This link cannot be used.', code: 'link_invalid' }, 404)
-  const bad = linkState(link)
-  if (bad) return json(req, { error: 'This link cannot be used.', code: bad }, 410)
-  const customer = await customerOf(link)
-  if (!customer) return json(req, { error: 'This link cannot be used.', code: 'link_invalid' }, 404)
+  const state = linkState(link)
+  if (state) return refuse(req, state)
+  const { customer, bad } = await customerOf(link)
+  if (bad) return refuse(req, bad)
   return json(req, { ok: true, gc_code: gcOf(customer), name: customer.name ?? null, expires_at: link.expires_at })
 }
 
@@ -104,15 +108,17 @@ async function setPassword(req: Request, hash: string, password: string) {
   if (!link) {
     const { data: seen, error: seenError } = await service.from('customer_activation_links').select(LINK_COLUMNS).eq('token_hash', hash).maybeSingle()
     if (seenError) throw seenError
-    const bad = linkState(seen) ?? 'link_used'
-    return json(req, { error: 'This link cannot be used.', code: bad }, bad === 'link_invalid' ? 404 : 410)
+    return refuse(req, linkState(seen) ?? 'link_used')
   }
   const release = async () => {
     const r = await service.from('customer_activation_links').update({ used_at: null }).eq('id', String(link.id)).eq('used_at', now)
     if (r.error) console.error('customer-activate release failed', r.error.message)
   }
-  const customer = await customerOf(link)
-  if (!customer) return json(req, { error: 'This link cannot be used.', code: 'link_invalid' }, 404)
+  const { customer, bad } = await customerOf(link)
+  if (bad) {
+    await release()
+    return refuse(req, bad)
+  }
   if (password.trim().toUpperCase() === gcOf(customer)) {
     await release()
     return json(req, { error: 'Choose a password that is not your GC code.', code: 'weak_password' }, 400)
@@ -152,7 +158,7 @@ Deno.serve(async (req) => {
     }
     const body = await req.json().catch(() => ({})) as Json
     const token = typeof body.token === 'string' ? body.token : ''
-    if (!TOKEN.test(token)) return json(req, { error: 'This link cannot be used.', code: 'link_invalid' }, 404)
+    if (!TOKEN.test(token)) return refuse(req, 'link_invalid')
     const hash = await sha256Hex(token)
     if (!(await rateAllowed('link:' + hash, MAX_PER_LINK))) {
       return json(req, { error: 'Too many attempts. Please try again in 10 minutes.', code: 'rate_limited' }, 429)
