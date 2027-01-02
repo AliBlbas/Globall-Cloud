@@ -28,7 +28,7 @@ function setup(){
     customer(209,{phone:'+12025550132'}),
   ];
   fixtures.customer_activation_links=[{
-    id:'used',directory_customer_id:id(207),created_at:'2026-01-01T12:00:00Z',used_at:'2026-01-01T12:05:00Z',expires_at:'2026-01-08T12:00:00Z'
+    id:'used',directory_customer_id:id(207),phone:'+12025550207',created_at:'2026-01-01T12:00:00Z',used_at:'2026-01-01T12:05:00Z',expires_at:'2026-01-08T12:00:00Z'
   }];
   fixtures.__authUsers={};
   fixtures.__authCreated=0;
@@ -52,7 +52,7 @@ dir(201).phone='+12025550190';
 dir(101).gc_code='GC-900';
 dir(102).auth_user_id='new-account';
 dir(104).whatsapp_phone=dir(105).phone;
-fixtures.customer_activation_links.push({directory_customer_id:id(103),created_at:new Date().toISOString(),expires_at:'2099-01-01T00:00:00Z'});
+fixtures.customer_activation_links.push({directory_customer_id:id(103),phone:dir(103).phone,created_at:new Date().toISOString(),expires_at:'2099-01-01T00:00:00Z'});
 assert((await staff('invite',claim([201,101,102,103],true))).body.results.every(r=>r.reason==='recipient_changed'));
 assert.equal((await staff('invite',claim([105]))).body.results[0].reason,'shared_phone');
 assert.equal(fixtures.__writes.length,0);
@@ -374,7 +374,7 @@ async function checkPendingLinks(){
   const now=Date.now(), stamp=hours=>new Date(now+hours*3600000).toISOString();
   const pending=[38,6,55,50,72].map((h,i)=>{
     dir(100+i).auth_user_id='existing-'+i;
-    return {id:id(510+i),directory_customer_id:id(100+i),created_at:stamp(h-168),
+    return {id:id(510+i),directory_customer_id:id(100+i),phone:dir(100+i).phone,created_at:stamp(h-168),
       expires_at:stamp(h),used_at:null,revoked_at:null};
   });
   fixtures.customer_activation_links.push(...pending);
@@ -431,6 +431,16 @@ async function checkPendingLinks(){
     assert.equal(await q('[data-gco-filter=expired] b').innerText(),'0');
     assert.deepEqual(await codes(),['GC-103','GC-102','GC-104']);
     assert.equal(await get('pick').first().isEnabled(),true);
+    // The number was wrong: the link that went there opens nothing any more, and a new one can be sent.
+    dir(103).phone='+12025550999';
+    await refresh.click();
+    await status.filter({hasText:'Pending activation 2'}).waitFor();
+    assert.deepEqual(await codes(),['GC-102','GC-104']);
+    assert.equal(await q('[data-gco-filter=closed] b').innerText(),'2');
+    await q('[data-gco-filter=closed]').click();
+    assert.deepEqual((await codes()).sort(),['GC-101','GC-103']);
+    assert.equal(await q('.gco-row').filter({hasText:'GC-103'}).locator('[data-gco-pick]').isEnabled(),true);
+    assert.match(await q('.gco-row').filter({hasText:'GC-103'}).innerText(),/Link unavailable/);
     assert.equal(fixtures.__writes.length+fixtures.__authAdmin.filter(a=>a.op!=='list').length+batches.length,0);
     assert.deepEqual(await p.evaluate(()=>window.handoffs),[]);
     assert.deepEqual(errors,[]);
@@ -707,6 +717,19 @@ try {
 fixtures.customer_activation_links.find(l=>l.directory_customer_id===id(102)).revoked_at=null;
 assert.equal(new Set(kept.map(w=>w.v.auth_user_id)).size,5);
 assert.equal(new Set(kept.map(w=>w.v.token_hash)).size,5);
+// Once the number is corrected, the message that went to the wrong one shows nothing and sets no password.
+{
+  const token=new URL(issued[0].link).hash.slice('#activate='.length),number=dir(100).phone;
+  dir(100).phone='+12025550998';
+  for(const body of [{action:'peek',token},{action:'set',token,password:randomUUID()+'a9Z'}]) {
+    const old=fixtures.__authAdmin.length,reply=await request(activation,body,'');
+    assert.equal(reply.status,410);
+    assert.equal(reply.body.code,'link_expired');
+    assert(!JSON.stringify(reply.body).includes('GC-100'));
+    assert.equal(fixtures.__authAdmin.length,old,body.action);
+  }
+  dir(100).phone=number;
+}
 for(const [n,reply] of issued.entries()){
   const token=new URL(reply.link).hash.slice('#activate='.length);
   assert(!JSON.stringify(fixtures.__writes).includes(token));
