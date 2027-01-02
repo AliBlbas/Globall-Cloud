@@ -7,7 +7,7 @@
  *   { action: 'set', token, password }   -> sets the password, returns a session
  *
  * The token is never stored: only its SHA-256 (customer_activation_links).
- * A link is claimed atomically, works once, and expires (7 days by default).
+ * A link is claimed atomically, works once, and expires (30 days after it is made).
  * Public endpoint (verify_jwt = false, like customer-gc-login) with rate limits
  * per IP and per link.
  */
@@ -23,7 +23,7 @@ const RATE_WINDOW_SECONDS = 10 * 60
 const MAX_PER_IP = 30
 const MAX_PER_LINK = 10
 const RATE_LIMIT_PREFIX = 'globall-cloud:customer-activate:v1:'
-const MIN_PASSWORD = 12
+const MIN_PASSWORD = 8
 const MAX_PASSWORD = 128
 
 function headers(req: Request) {

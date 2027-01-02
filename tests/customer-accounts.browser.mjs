@@ -14,7 +14,7 @@ const phone = i => '+964750000' + String(i).padStart(4, '0');
 const customer = (i, extra = {}) => ({id: id(i), code: 'GC-' + i, gc_code: 'GC-' + i, normalized_gc_code: 'GC-' + i,
   name: 'Customer ' + i, phone: phone(i), whatsapp_phone: null, auth_user_id: null, is_active: true, ...extra});
 const dir = i => fixtures.customer_directory.find(c => c.id === id(i));
-const linkOf = (i, made, extra) => ({id: 'link-' + i, directory_customer_id: id(i), created_at: time(made), expires_at: time(made - 7), used_at: null, revoked_at: null, ...extra});
+const linkOf = (i, made, extra) => ({id: 'link-' + i, directory_customer_id: id(i), created_at: time(made), expires_at: time(made - 30), used_at: null, revoked_at: null, ...extra});
 const line = (n, who, load, age, extra) => ({id: id(8000 + n), directory_customer_id: id(who), load_id: id(9000 + load), pieces: 0,
   physical_boxes: extra.boxes ?? 0, shared: 0, expected: 0, scanned: 0, erbil_arrived_at: null, delivered_at: null, created_at: time(age), ...extra});
 
@@ -28,7 +28,7 @@ function setup() {
     ...Array.from({length: 30}, (_, i) => customer(600 + i, {name: 'Trader ' + (600 + i)})),
   ];
   // Newest first, as the real query answers.
-  fixtures.customer_activation_links = [linkOf(502, 1), linkOf(505, 10), linkOf(506, 20, {used_at: time(19)})];
+  fixtures.customer_activation_links = [linkOf(502, 1), linkOf(505, 40), linkOf(506, 20, {used_at: time(19)})];
   fixtures.__authUsers = {u502: {id: 'u502'}, u505: {id: 'u505'}, u506: {id: 'u506', last_sign_in_at: time(2)}, u510: {id: 'u510', last_sign_in_at: time(5)}};
   fixtures.cargo_loads = [['receiving', 'dubai'], ['shipped', 'dubai'], ['arrived', 'dubai'], ['receiving', 'china'], ['closed', 'dubai']]
     .map(([status, origin], i) => ({id: id(9001 + i), status, origin}));
@@ -148,7 +148,7 @@ async function theList() {
   assert.equal(await words(row(502)), 'GC-502 Customer 502 +9647500000502 کۆگای هەولێر 4 کارتۆن بەستەری ' + day(time(1)) + ' هێشتا بەکار نەهاتووە. ناردنەوە');
   assert.equal(await words(row(503)), 'GC-503 Customer 503 کۆگای دوبەی 1 کارتۆن ژمارەی مۆبایلی نییە. پاشەکەوت');
   assert.equal(await words(row(504)), 'GC-504 Customer 504 +9647500000509 کۆگای دوبەی 7 دانە ئەم ژمارەیە لای کڕیارێکی تریشە. ناردنی بەستەر');
-  assert.equal(await words(row(505)), 'GC-505 Customer 505 +9647500000505 کۆگای چین 6 کارتۆن · 41 دانە بەستەری ' + day(time(10)) + ' چیتر کار ناکات. ناردنەوە');
+  assert.equal(await words(row(505)), 'GC-505 Customer 505 +9647500000505 کۆگای چین 6 کارتۆن · 41 دانە بەستەری ' + day(time(40)) + ' چیتر کار ناکات. ناردنەوە');
   assert.equal(await words(row(511)), 'GC-511 Customer 511 گەیەندراوە 2 کارتۆن ژمارەی نادروست: 12345 پاشەکەوت');
   assert.equal(await row(511).locator('input').inputValue(), '12345');
   // The colour stands where there is something to do, not where a link is still valid.
@@ -239,7 +239,7 @@ async function oneTap() {
   assert.equal(first.text, ['سڵاو Customer 501،',
     'لە هەژماری Globall Cloud وێنە، تراک‌نەمبەر، دۆخی گەیشتنی پارچەکان و حیسابەکەت ببینە.', '',
     'ئەم بەستەرە بکەرەوە و وشەی نهێنیی خۆت دابنێ:', link, '',
-    'کۆدی تۆ: GC-501', 'بەستەرەکە تا ' + day(time(-7)) + ' کار دەکات و تەنها بۆ تۆیە.'].join('\n'));
+    'کۆدی تۆ: GC-501', 'بەستەرەکە تا ' + day(time(-30)) + ' کار دەکات و تەنها بۆ تۆیە.'].join('\n'));
   // The page cannot know whether WhatsApp really opened: the button stays until it is seen to be left.
   assert.equal(await words(row(501).locator('[data-gca-state]')), 'بەستەرەکە ئامادەیە. لە WhatsApp خۆت ناردن دابگرە.');
   await page.evaluate(() => { Object.defineProperty(document, 'hidden', {configurable: true, value: true}); document.dispatchEvent(new Event('visibilitychange')); });
@@ -629,6 +629,14 @@ async function allCustomers() {
   await setSiteLanguage(page, 'en');
   const openAll = async () => { await hero('accounts').click(); await q('[data-gco-open=invites]').click(); await q('[data-gco-categories]').waitFor(); };
   const pick = async (...who) => { for (const i of who) await q('[data-gco-pick="' + id(i) + '"]').check(); await q('[data-gco-create]').click(); };
+  // How long a link lasts, as the server says it.
+  for (const [lang, life] of [['ckb', 'بەستەری یەکجارە بۆ 30 ڕۆژ.'], ['ar', 'رابط لمرة واحدة صالح لمدة 30 يوماً.'], ['en', 'Single-use link valid for 30 days.']]) {
+    await setSiteLanguage(page, lang);
+    await openAll();
+    await q('[data-gco-hint]').filter({hasText: life}).waitFor();
+    await q('[data-gco-close]').click();
+    await page.locator('#gcoModal').waitFor({state: 'detached'});
+  }
   await openAll();
   await pick(600, 601);
   const release = gate('invite');

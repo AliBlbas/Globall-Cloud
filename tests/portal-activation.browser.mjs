@@ -124,8 +124,12 @@ try {
   const counted = calls.length;
   for (const lang of ['ar','en','ckb']) {
     await setSiteLanguage(page,lang);
-    await pwd.fill('short');
-    assert.match(await hint.innerText(),/12.*abc.*123.*5/s,lang);
+    await pwd.fill('hawler7');
+    assert.match(await hint.innerText(),/\b8\b.*abc.*123.*\b7\b/s,lang);
+    await submit.click();
+    assert.match(await msg.innerText(),/\b8\b/,lang);
+    await pwd.fill('hawler27');
+    assert.ok(await hint.evaluate(e=>e.classList.contains('is-ok')),lang+': 8 characters are enough');
     for (const [typed,has,not] of [['only-english-letters',/123/,/abc/],['123456789012',/abc/,/123/],
       ['وشەیەکی درێژ ١٢٣٤',/abc/,/123/],['longer-words-١٢٣٤',/123/,/abc/]]) {
       await pwd.fill(typed);

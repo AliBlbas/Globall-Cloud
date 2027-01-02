@@ -30,6 +30,10 @@ function env(name: string) {
   return value
 }
 
+const CUSTOMER_MIN = 8
+const STAFF_MIN = 12
+const CUSTOMER_LOGIN = '@customers.globall-cloud.internal'
+
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors(req) })
   if (req.method !== 'POST') return json(req, { error: 'Method not allowed' }, 405)
@@ -41,7 +45,7 @@ Deno.serve(async (req) => {
     const payload = (await req.json().catch(() => ({}))) as Record<string, unknown>
     // A password is never trimmed: the sign-in form sends what was typed.
     const password = typeof payload.password === 'string' ? payload.password : ''
-    if (password.length < 12) return json(req, { error: 'Password must be at least 12 characters.' }, 400)
+    if (password.length < CUSTOMER_MIN) return json(req, { error: `Password must be at least ${CUSTOMER_MIN} characters.`, code: 'short_password' }, 400)
     if (password.length > 128) return json(req, { error: 'Password is too long.' }, 400)
 
     const client = createClient(env('SUPABASE_URL'), env('SUPABASE_ANON_KEY'), {
@@ -51,6 +55,17 @@ Deno.serve(async (req) => {
 
     const { data: userData, error: userError } = await assuredUser(req, client.auth.getUser())
     if (userError || !userData.user) return json(req, { error: 'Unauthorized' }, 401)
+
+    // A staff login answers here too, and keeps the longer password.
+    if (password.length < STAFF_MIN) {
+      const { data: staff, error } = await client.from('staff').select('id').eq('id', userData.user.id).maybeSingle()
+      if (error) throw error
+      if (staff) return json(req, { error: `Password must be at least ${STAFF_MIN} characters.` }, 400)
+    }
+    const login = String(userData.user.email || '').toLowerCase()
+    if (login.endsWith(CUSTOMER_LOGIN) && password.trim().toLowerCase() === login.slice(0, -CUSTOMER_LOGIN.length)) {
+      return json(req, { error: 'Choose a password that is not your GC code.', code: 'weak_password' }, 400)
+    }
 
     const refused = await changeOwnLogin(env('SUPABASE_URL'), env('SUPABASE_ANON_KEY'), auth, { password })
     if (refused) {

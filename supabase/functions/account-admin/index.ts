@@ -69,9 +69,10 @@ function anonKey(): string | null {
   } catch { return null }
 }
 
-// The login refuses a password without a letter or without a digit.
-const goodPassword = (password: string) => password.length >= 12 && /[A-Za-z]/.test(password) && /[0-9]/.test(password)
-const weakPassword = () => fieldError('password', 'The password needs at least 12 characters, with English letters and digits.')
+// A customer's password (a staff login keeps 12). The login refuses one without a letter or without a digit.
+const CUSTOMER_PASSWORD_MIN = 8
+const goodPassword = (password: string) => password.length >= CUSTOMER_PASSWORD_MIN && /[A-Za-z]/.test(password) && /[0-9]/.test(password)
+const weakPassword = () => fieldError('password', `The password needs at least ${CUSTOMER_PASSWORD_MIN} characters, with English letters and digits.`)
 
 // The login also refuses a password that stands in the list of leaked ones, however long it is.
 const passwordRefused = (error: unknown): Response | null => {
@@ -1071,7 +1072,7 @@ async function bindCustomerAuth(client: SupabaseClient, payload: JsonRecord, act
 // to the phone on file; the link lets them choose their own password
 // (customer-activate). Only the SHA-256 of the link's token is stored.
 const PORTAL_URL = 'https://globallcloud.com'
-const ACTIVATION_DAYS = 7
+const ACTIVATION_DAYS = 30 // the longest that customer_activation_links_window_chk allows
 const MAX_INVITES_PER_CALL = 25
 const MAX_PHONE_ROWS = 2000
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i

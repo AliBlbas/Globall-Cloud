@@ -504,7 +504,8 @@
   };
 
   /* Activation link: the customer sets their own password ----------- */
-  const ACTIVATE_MIN = 12;
+  // A customer's password, here and in the settings. The server asks for the same.
+  const ACTIVATE_MIN = 8;
   // The account service takes a password only with an English letter and a digit 0-9 in it.
   const passwordNeeds = (password) => !/[a-z]/i.test(password) ? 'لانیکەم یەک پیتی ئینگلیزی (abc) زیاد بکە.'
     : !/[0-9]/.test(password) ? 'لانیکەم یەک ژمارەی ئینگلیزی (123) زیاد بکە.' : '';
@@ -515,7 +516,7 @@
     link_replaced: 'لینکێکی نوێترت بۆ نێردراوە؛ تەنها دوایین لینک کار دەکات.',
     link_expired: 'ماوەی ئەم لینکە تەواو بووە. داوای لینکی نوێ لە ستافی Globall Cloud بکە.',
     rate_limited: 'هەوڵی زۆرت داوە؛ تکایە 10 خولەک چاوەڕێ بکە و دووبارە هەوڵ بدەوە.',
-    short_password: 'وشەی نهێنی دەبێت لانیکەم 12 پیت بێت.',
+    short_password: 'وشەی نهێنی دەبێت لانیکەم 8 پیت بێت.',
     long_password: 'وشەی نهێنی زۆر درێژە (زۆرترین 128 پیت).',
     weak_password: 'وشەیەکی نهێنیی بەهێزتر هەڵبژێرە: پیتی ئینگلیزی و ژمارە پێکەوە، و جیاواز لە کۆدی GC ـەکەت.',
     known_password: 'ئەم وشەی نهێنییە زۆر بەکاردێت و بە ئاسانی دەدۆزرێتەوە. دوو وشەی جیاواز و چەند ژمارەیەک پێکەوە بنووسە.',
@@ -4163,7 +4164,7 @@
     const current = byId('pwCurrent').value;
     const next = byId('pwNew').value;
     if (!current) { setMsg(msg, 'وشەی نهێنیی ئێستا بنووسە.', 'error'); return; }
-    if (next.length < 12) { setMsg(msg, 'وشەی نهێنیی نوێ دەبێت لانیکەم 12 پیت بێت.', 'error'); return; }
+    if (next.length < ACTIVATE_MIN) { setMsg(msg, 'وشەی نهێنیی نوێ دەبێت لانیکەم 8 پیت بێت.', 'error'); return; }
     if (passwordNeeds(next)) { setMsg(msg, passwordNeeds(next), 'error'); return; }
     if (next !== byId('pwConfirm').value) { setMsg(msg, 'دووبارەکردنەوەی وشەی نهێنی هاوتا نییە.', 'error'); return; }
     if (next === current) { setMsg(msg, 'وشەی نهێنیی نوێ دەبێت جیاواز بێت.', 'error'); return; }

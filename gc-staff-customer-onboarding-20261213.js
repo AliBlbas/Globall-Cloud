@@ -2,7 +2,7 @@
  *
  *   Accounts: the customers who have goods and never used an account, one button
  *     each. The server creates the portal account where missing and a single-use
- *     activation link (7 days); WhatsApp opens with the message ready.
+ *     activation link (30 days); WhatsApp opens with the message ready.
  *   Phone import: an Excel/CSV file or a pasted list of GC code + mobile is
  *     previewed by the server, then saved to the customers that have no phone
  *     (or, when asked, replaces a different one).
@@ -861,7 +861,7 @@
     reviewHint: ['پێش دروستکردنی بەستەر، کۆدی GC و ژمارەی هەر کڕیارێک بپشکنە و دڵنیا بە کە ڕازییە بانگهێشت بکرێت.',
       'تحقق من رمز GC ورقم الهاتف وموافقة كل عميل قبل إنشاء الروابط.',
       'Check each GC code, phone number and customer’s consent before creating links.'],
-    lifetime: ['بەستەری یەکجارە بۆ {n} ڕۆژ.', 'رابط لمرة واحدة صالح لمدة {n} أيام.', 'Single-use link valid for {n} days.'],
+    lifetime: ['بەستەری یەکجارە بۆ {n} ڕۆژ.', 'رابط لمرة واحدة صالح لمدة {n} يوماً.', 'Single-use link valid for {n} days.'],
     readyHint: ['تەنها کڕیارانی ئامادەی ئەم لاپەڕەیە بەکۆمەڵ هەڵدەبژێردرێن. هیچ نامەیەک خۆکارانە نانێردرێت.',
       'التحديد الجماعي يشمل الجاهزين في هذه الصفحة فقط. لا تُرسل الرسائل تلقائياً.',
       'Bulk selection includes only ready customers on this page. Messages are sent manually.'],
@@ -939,7 +939,7 @@
     const say = invitationText;
     const store = madeBy(actorId);
     const I = { customers: [], links: new Map(), sent: new Set(), blocked: new Set(), selected: new Set(), filter: 'ready',
-      page: 0, q: '', reviewing: false, busy: false, days: 7, errors: [],
+      page: 0, q: '', reviewing: false, busy: false, days: 30, errors: [],
       small: false, confirmed: new Set(), refreshing: false, stale: false, activated: null };
     const m = openModal('بانگهێشتی کڕیاران بۆ پۆرتاڵ', 'کڕیاران · بانگهێشتی پۆرتاڵ',
       '<div class="gco-loading" data-gco-body><span class="gco-spinner" aria-hidden="true"></span> بارکردنی لیستی کڕیاران…</div>');
@@ -971,7 +971,7 @@
         if (link) I.links.set(c.id, link);
         if (link?.sent) I.sent.add(c.id);
       }
-      I.days = res.expires_in_days || 7;
+      I.days = res.expires_in_days || 30;
       I.checkedAt = Date.now();
     };
     try {
