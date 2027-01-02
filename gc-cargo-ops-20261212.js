@@ -4346,5 +4346,5 @@
     v.querySelectorAll('tr[data-acc]').forEach((tr) => { const go = () => account(tr.dataset.acc,null,tr,true).catch(bad); tr.addEventListener('click', go); tr.addEventListener('keydown', (e) => { if (e.key === 'Enter') go(); }); });
   }
 
-  window.gcCargoOps = Object.freeze({ loading, erbilScan, bulkReceive, erbilActions, startErbil, resumeDubai, startDubai, startDubaiLabel, newSession, receiptList, erbilOwner, openPacking, pending, delivery, accounts, account, dashboard, printInvoice, printSheet, scannerInput, scannerCharacter: KEY_CHAR, weigh, weighLeft, typedNumber });
+  window.gcCargoOps = Object.freeze({ loading, erbilScan, bulkReceive, erbilActions, startErbil, resumeDubai, startDubai, startDubaiLabel, newSession, receiptList, erbilOwner, openPacking, pending, delivery, accounts, account, dashboard, printInvoice, printSheet, scannerInput, scannerCharacter: KEY_CHAR, parcelCode, SKIP, UNREAD, errorText: err, weigh, weighLeft, typedNumber });
 })();
