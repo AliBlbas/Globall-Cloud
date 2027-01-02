@@ -21,7 +21,7 @@ insert into public.customer_directory(id,code,gc_code,name) values(fixture.id(97
 set local role service_role;
 select fixture.denied($q$update public.customer_directory set email='shilan@example.com' where id=fixture.id(97)$q$,'P0001','before: the server itself was refused');
 reset role;
-\ir ../supabase/migrations/20270102175500_customer_address_guard.sql
+\ir ../supabase/migrations/20270102180701_customer_address_guard.sql
 
 set local role service_role;
 update public.customer_directory set email='shilan@example.com',name='Shilan Omar',phone='+9647501112222' where id=fixture.id(97);
