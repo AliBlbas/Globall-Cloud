@@ -2,7 +2,8 @@
 // every browser, and nothing may be published unless all of them passed.
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -68,6 +69,37 @@ for (const [result, expected, ok] of [['success', 'success', true], ['skipped', 
   const run = spawnSync('bash', ['-e', '-c', decide], { env: { PATH: process.env.PATH, RESULT: result, EXPECTED: expected } })
   assert.equal(run.status === 0, ok, `${result || 'nothing'} where ${expected} is needed`)
 }
-assert.ok(publish.indexOf('pages deploy public') > publish.indexOf('Stop unless every browser check passed'))
+// What goes live is, file by file, what the browsers were shown.
+const sum = 'bash scripts/bundle-checksum.sh'
+const order = (text, ...steps) => steps.map((step) => text.indexOf(step)).every((at, i, all) => at > (all[i - 1] ?? -1))
+assert.ok(browsers.includes('\n    outputs:\n      bundle: ${{ steps.bundle.outputs.sum }}\n'))
+assert.ok(browsers.includes(`\n        id: bundle\n        run: echo "sum=$(${sum})" >> "$GITHUB_OUTPUT"\n`))
+assert.ok(order(browsers, 'run: npm run build\n', sum, 'run: bash scripts/test-warehouse-release.sh\n'), 'the tested files are noted before the checks')
+const same = publish.split(/\n(?= {6}- name: )/).find((step) => step.includes(sum))
+assert.match(same, /\n {8}if: needs\.browser-checks\.result == 'success'\n {8}env:\n {10}TESTED: \$\{\{ needs\.browser-checks\.outputs\.bundle \}\}\n {8}run: test "\$\(bash scripts\/bundle-checksum\.sh\)" = "\$TESTED"\n/)
+assert.ok(order(publish, 'run: npm run build\n', sum, "Path('public/release.json')", 'pages deploy public'), 'compared after the build and before anything is added or published')
+const folder = mkdtempSync(join(tmpdir(), 'gc-bundle-'))
+try {
+  const checksum = () => {
+    const run = spawnSync('bash', ['scripts/bundle-checksum.sh', folder], { cwd: ROOT, encoding: 'utf8' })
+    return run.status === 0 ? run.stdout.trim() : `exit ${run.status}`
+  }
+  assert.notEqual(checksum().length, 64, 'an empty bundle has no checksum')
+  mkdirSync(join(folder, 'a'))
+  writeFileSync(join(folder, 'a/one.js'), '1')
+  writeFileSync(join(folder, 'two words.js'), '2')
+  const before = checksum()
+  assert.match(before, /^[0-9a-f]{64}$/)
+  assert.equal(checksum(), before)
+  writeFileSync(join(folder, 'a/one.js'), '3')
+  assert.notEqual(checksum(), before, 'another content')
+  writeFileSync(join(folder, 'a/one.js'), '1')
+  renameSync(join(folder, 'a/one.js'), join(folder, 'a/two.js'))
+  assert.notEqual(checksum(), before, 'another name')
+  renameSync(join(folder, 'a/two.js'), join(folder, 'a/one.js'))
+  assert.equal(checksum(), before)
+  writeFileSync(join(folder, 'three.js'), '')
+  assert.notEqual(checksum(), before, 'one file more')
+} finally { rmSync(folder, { recursive: true, force: true }) }
 assert.equal(workflow.match(/wrangler@4 pages deploy/g)?.length, 1)
 console.log(`Release checks: ${all.length} checks on ${engines.length * parts.length} machines, none left out, nothing published without them.`)

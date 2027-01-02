@@ -17,7 +17,7 @@ concurrency:
 jobs:
   # 160 checks one after the other take half an hour. Six machines share them, every check in both browsers.
   browser-checks:
-    name: Browser checks (${{ matrix.engine }} ${{ matrix.part }})
+    name: Browser checks
     if: github.event_name == 'pull_request' || (github.ref == 'refs/heads/Product' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch'))
     runs-on: ubuntu-24.04
     # Usually 8 minutes. When the Ubuntu mirror is slow, the browser packages alone take 20 more.
@@ -27,6 +27,8 @@ jobs:
       matrix:
         engine: [chromium, webkit]
         part: ['1/3', '2/3', '3/3']
+    outputs:
+      bundle: ${{ steps.bundle.outputs.sum }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -47,6 +49,10 @@ jobs:
           CF_PAGES_COMMIT_SHA: ${{ github.sha }}
           CF_PAGES_BRANCH: ${{ github.ref_name }}
         run: npm run build
+
+      - name: Note which files are checked
+        id: bundle
+        run: echo "sum=$(bash scripts/bundle-checksum.sh)" >> "$GITHUB_OUTPUT"
 
       - name: Install this browser of Playwright
         shell: bash
@@ -116,6 +122,12 @@ jobs:
           CF_PAGES_COMMIT_SHA: ${{ github.sha }}
           CF_PAGES_BRANCH: ${{ github.ref_name }}
         run: npm run build
+
+      - name: Stop unless these are the files that were checked
+        if: needs.browser-checks.result == 'success'
+        env:
+          TESTED: ${{ needs.browser-checks.outputs.bundle }}
+        run: test "$(bash scripts/bundle-checksum.sh)" = "$TESTED"
 
       - name: Install Playwright Chromium and WebKit for the checks of the live site
         if: github.ref == 'refs/heads/Product' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
