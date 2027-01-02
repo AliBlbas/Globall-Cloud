@@ -8,7 +8,7 @@ import {PNG,X,action,focused,handScan,openDock,plain} from './harness/erbil-dock
 const browser=await launchStaffBrowser();
 const JT=n=>'JT5201000000'+String(n).padStart(2,'0');
 const codes=post=>JSON.parse(post.labels).map(x=>x.code);
-const until=async ready=>{for(let i=0;i<500&&!ready();i++)await new Promise(done=>setTimeout(done,20));assert.ok(ready(),String(ready));};
+const until=async ready=>{for(let i=0;i<500&&!await ready();i++)await new Promise(done=>setTimeout(done,20));assert.ok(await ready(),String(ready));};
 const stored=p=>p.evaluate(()=>Object.entries(localStorage).filter(([k])=>k.startsWith('gc-erbil-labels/')).flatMap(([,v])=>JSON.parse(v).map(x=>x.code)));
 const chips=(goods,fold)=>goods.locator('[data-er-fold='+fold+'] .btn').evaluateAll(all=>all.map(b=>b.textContent.replace(/[\u2066-\u2069✕]/g,'').trim()));
 
@@ -410,6 +410,49 @@ try{
     await goods.locator('[data-er-last]',{hasText:'GC-1005'}).waitFor();
     assert.deepEqual(action(db.posts,'erbil_register_line').map(x=>JSON.parse(x.labels)[0].owner),[undefined,'GC-1044']);
     assert.deepEqual([db.lines.length,await stored(p)],[1,[]]);
+    assert.deepEqual(t.errors,[]);
+    await t.context.close();
+  }
+
+  // Parcels of several other customers: the question names every one of them, and news after an answer is asked about too.
+  {
+    const t=await form(), {p,db,goods}=t;
+    for(const n of [1,2,3])db.announced.set(JT(n),'GC-1044');
+    await p.locator('#gcerGc').fill('GC-1005');
+    await goods.locator('[data-er-customer]',{hasText:'Shilan'}).waitFor();
+    for(const n of [1,2,3,4]){await p.locator('#gcerTrack').fill(JT(n));await p.locator('#gcerTrack').press('Enter');}
+    await goods.locator('[data-er-away]',{hasText:'GC-1044 · 3'}).waitFor();
+    await until(()=>action(db.posts,'erbil_check_labels').some(x=>String(x.codes).includes(JT(4))));
+    db.announced.set(JT(4),'GC-1031');                // a moment later
+    await p.locator('#gcerType').fill('SHEIN');await p.locator('#gcerWeight').fill('5');
+    const named=async()=>(await plain(t.note)).match(/GC-\d+ · \d+|JT\d+ · GC-\d+( · GC-\d+)?/g);
+    await t.save();
+    await t.note.filter({hasText:'بە ناوی کڕیاری ترن'}).waitFor();
+    assert.deepEqual([await named(),action(db.posts,'erbil_register_line').length],[['GC-1044 · 3'],0]);
+    await t.save();
+    await t.note.filter({hasText:'GC-1031'}).waitFor();
+    assert.deepEqual([await named(),db.lines.length],[['GC-1044 · 3',JT(4)+' · GC-1031'],0]);
+    await t.save();
+    await goods.locator('[data-er-last]',{hasText:'GC-1005'}).waitFor();
+    assert.deepEqual(JSON.parse(action(db.posts,'erbil_register_line').at(-1).labels).map(x=>x.owner),['GC-1044','GC-1044','GC-1044','GC-1031']);
+    // The label names one customer and the notice another: both names are seen, also when the notice changes hands.
+    db.announced.set(JT(5),'GC-1031');
+    await t.open();await t.clear(JT(5),'GC-1044');await t.close();
+    await goods.locator('[data-er-customer]',{hasText:'GC-1044'}).waitFor();
+    await p.locator('#gcerGc').fill('GC-1012');
+    await goods.locator('[data-er-customer]',{hasText:'Rebin'}).waitFor();
+    await until(()=>action(db.posts,'erbil_check_labels').some(x=>String(x.codes).includes(JT(5))));
+    await p.locator('#gcerWeight').fill('5');
+    await t.save();
+    await t.note.filter({hasText:'بە ناوی کڕیارێکی ترە'}).waitFor();
+    assert.deepEqual(await named(),[JT(5)+' · GC-1044 · GC-1031']);
+    db.announced.set(JT(5),'GC-1044');
+    await t.save();
+    await until(async()=>(await named())?.join()===JT(5)+' · GC-1044');
+    assert.equal(db.lines.length,1);
+    await t.save();
+    await goods.locator('[data-er-last]',{hasText:'GC-1012'}).waitFor();
+    assert.deepEqual(action(db.posts,'erbil_register_line').slice(-2).map(x=>JSON.parse(x.labels)[0].owner),['GC-1031','GC-1044']);
     assert.deepEqual(t.errors,[]);
     await t.context.close();
   }

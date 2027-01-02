@@ -292,10 +292,15 @@
     const started = () => nocode.checked || hand.size > 0 || Boolean(gc.value.trim());
     // The label or an advance notice names the customer (gc), else the person who put the parcel into a form (by).
     const whose = s => s.gc || s.by || '';
-    const stranger = s => [s.gc, s.other].find(c => c && (nocode.checked || c !== customer?.gc_code));
-    const foreign = () => {                          // the question before such a parcel is saved
-      const other = own().find(stranger);
-      return other && [other.code, '<span>ئەم پارسێلە بە ناوی کڕیارێکی ترە:</span> ' + ltr(other.code) + ' · ' + ltr(stranger(other)) + '<br><span>ئەگەر ڕاستە، دووبارە پاشەکەوتی بکە.</span>'];
+    const strangers = s => [...new Set([s.gc, s.other])].filter(c => c && (nocode.checked || c !== customer?.gc_code));
+    const stranger = s => strangers(s)[0];
+    // The question before parcels of someone else are saved. It names every such customer, so one more is a new question.
+    const foreign = () => {
+      const others = own().filter(stranger), by = {};
+      for (const s of others) (by[strangers(s).join(' · ')] ??= []).push(s.code);
+      return others.length && [JSON.stringify(by), '<span>' + (others.length > 1 ? 'ئەم پارسێلانە بە ناوی کڕیاری ترن:' : 'ئەم پارسێلە بە ناوی کڕیارێکی ترە:') + '</span> '
+        + Object.entries(by).map(([names, codes]) => (codes.length > 1 ? [names, codes.length] : [codes[0], names]).map(ltr).join(' · ')).join('<br>')
+        + '<br><span>ئەگەر ڕاستە، دووبارە پاشەکەوتی بکە.</span>'];
     };
     const waiting = () => [...scans.values()].find(whose) || [...scans.values()][0];     // who comes next: customers before parcels without a code
     const tell = (html, tone) => { if (cam) cam.setStatus(html, tone); else say(html, tone); };
@@ -429,8 +434,8 @@
       let news = false;
       for (const { code, gc_code: announced } of owners) {
         const s = scans.get(code);
-        if (!s || s.gc === announced) continue;
-        if (s.gc) s.other = announced; else { s.gc = announced; s.guess = []; }
+        if (!s || (s.other || s.gc) === announced) continue;
+        if (!s.gc) { s.gc = announced; s.guess = []; } else s.other = s.gc === announced ? undefined : announced;
         news = true;
       }
       return news;

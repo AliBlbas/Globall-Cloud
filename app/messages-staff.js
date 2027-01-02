@@ -212,6 +212,7 @@ window.GCLocale?.register([
   ["کۆدی سەر لیبڵ ڕوون نییە. کامیانە؟","الرمز على الملصق غير واضح. أيّها الصحيح؟","The code on the label is unclear. Which one is it?"],
   ["بە ناوی کڕیارێکی ترن. بۆ گواستنەوە دایبگرە.","هذه باسم عميل آخر. اضغط لنقلها.","These name another customer. Tap to move them."],
   ["ئەم پارسێلە بە ناوی کڕیارێکی ترە:","هذا الطرد باسم عميل آخر:","This parcel names another customer:"],
+  ["ئەم پارسێلانە بە ناوی کڕیاری ترن:","هذه الطرود باسم عملاء آخرين:","These parcels name other customers:"],
   ["ئەگەر ڕاستە، دووبارە پاشەکەوتی بکە.","إن كان هذا صحيحًا فاحفظ مرة أخرى.","If that is right, save again."],
   ["پێشتر تۆمارکراون","مسجّلة من قبل","Already registered"],
   ["پێشتر سکان کراوە.","تم مسحه من قبل.","Already scanned."],
