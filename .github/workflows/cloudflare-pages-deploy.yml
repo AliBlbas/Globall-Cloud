@@ -15,12 +15,76 @@ concurrency:
   cancel-in-progress: ${{ github.ref != 'refs/heads/Product' || contains(github.event.head_commit.message, '[force-ci]') }}
 
 jobs:
+  # 160 checks one after the other take half an hour. Six machines share them, every check in both browsers.
+  browser-checks:
+    name: Browser checks (${{ matrix.engine }} ${{ matrix.part }})
+    if: github.event_name == 'pull_request' || (github.ref == 'refs/heads/Product' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch'))
+    runs-on: ubuntu-24.04
+    # Usually 8 minutes. When the Ubuntu mirror is slow, the browser packages alone take 20 more.
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [chromium, webkit]
+        part: ['1/3', '2/3', '3/3']
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+
+      - name: Install locked validation dependencies
+        run: npm ci --ignore-scripts
+
+      - name: Build Cloudflare Pages output
+        env:
+          CF_PAGES_COMMIT_SHA: ${{ github.sha }}
+          CF_PAGES_BRANCH: ${{ github.ref_name }}
+        run: npm run build
+
+      - name: Install this browser of Playwright
+        shell: bash
+        env:
+          ENGINE: ${{ matrix.engine }}
+        run: |
+          set -euo pipefail
+          PLAYWRIGHT_BIN="$(npx --yes --package=playwright@1.56.1 -c 'command -v playwright')"
+          test -n "$PLAYWRIGHT_BIN"
+          PLAYWRIGHT_PACKAGE="$(dirname "$(readlink -f "$PLAYWRIGHT_BIN")")"
+          echo "PLAYWRIGHT_PACKAGE=$PLAYWRIGHT_PACKAGE" >> "$GITHUB_ENV"
+          # The hosted Ubuntu image may include a Microsoft apt feed that returns 403.
+          # It is unrelated to the Node/Pages build; remove only this optional feed
+          # before Playwright installs its Ubuntu browser runtime dependencies.
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list /etc/apt/sources.list.d/microsoft-prod.sources
+          "$PLAYWRIGHT_BIN" install --with-deps "$ENGINE"
+
+      - name: Check scanners, packing, loading and receipts on the local build
+        env:
+          GC_RELEASE_ENGINES: ${{ matrix.engine }}
+          GC_RELEASE_PART: ${{ matrix.part }}
+        run: bash scripts/test-warehouse-release.sh
+
   verify-and-deploy:
     name: Validate every change; deploy Product only after PASS
+    needs: browser-checks
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
-    # A usual run takes 35 to 40 minutes. When the Ubuntu mirror is slow, the browser packages alone take 20 more.
-    timeout-minutes: 90
+    # Usually 5 minutes. When the Ubuntu mirror is slow, the browser packages for the live checks take 20 more.
+    timeout-minutes: 45
     steps:
+      - name: Stop unless every browser check passed
+        env:
+          RESULT: ${{ needs.browser-checks.result }}
+          # A push to another branch has no browser checks: those run for its pull request.
+          EXPECTED: ${{ (github.event_name == 'pull_request' || (github.ref == 'refs/heads/Product' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch'))) && 'success' || 'skipped' }}
+        run: test "$RESULT" = "$EXPECTED"
+
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -53,8 +117,8 @@ jobs:
           CF_PAGES_BRANCH: ${{ github.ref_name }}
         run: npm run build
 
-      - name: Install Playwright Chromium and WebKit for Staff OS browser smoke
-        if: github.event_name == 'pull_request' || (github.ref == 'refs/heads/Product' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch'))
+      - name: Install Playwright Chromium and WebKit for the checks of the live site
+        if: github.ref == 'refs/heads/Product' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
         shell: bash
         run: |
           set -euo pipefail
@@ -67,10 +131,6 @@ jobs:
           # before Playwright installs its Ubuntu browser runtime dependencies.
           sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list /etc/apt/sources.list.d/microsoft-prod.sources
           "$PLAYWRIGHT_BIN" install --with-deps chromium webkit
-
-      - name: Check scanners, packing, loading and receipts on the local build
-        if: github.event_name == 'pull_request' || (github.ref == 'refs/heads/Product' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch'))
-        run: bash scripts/test-warehouse-release.sh
 
       - name: Validate deployment bundle and pin release metadata
         run: |
