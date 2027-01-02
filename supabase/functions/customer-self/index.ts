@@ -1,3 +1,5 @@
+import { changeOwnLogin } from '../_shared/own-login.ts'
+import { importPhone } from '../_shared/phone.ts'
 import { receiptCredits } from '../_shared/receipt-credits.ts'
 import { createClient } from 'npm:@supabase/supabase-js@2'
 
@@ -29,6 +31,11 @@ const env = (name: string) => {
   return value
 }
 const text = (value: unknown, max: number) => typeof value === 'string' ? value.trim().slice(0, max) : ''
+// Who signs in with a GC code has an internal login address. It is nobody's mailbox: never shown, never saved.
+const ownAddress = (value: unknown) => {
+  const address = String(value ?? '').trim().toLowerCase()
+  return address.endsWith('@customers.globall-cloud.internal') ? '' : address
+}
 const numberOrNull = (value: unknown, max: number) => {
   if (value === null || value === undefined || value === '') return null
   const number = Number(value)
@@ -791,31 +798,43 @@ Deno.serve(async (req) => {
 
       if (action === 'update_profile') {
         const name = text(data.full_name, 160)
-        const phone = text(data.phone, 40)
-        const email = text(data.email, 180).toLowerCase()
+        const typedPhone = text(data.phone, 40)
+        const email = ownAddress(text(data.email, 180))
         const language = text(data.language, 8)
-        const avatarUrl = text(data.avatar_url, 1000)
         if (name.length < 2) return json(req, {error: 'Full name is required.'}, 400)
         if (language && !['ckb', 'ar', 'en'].includes(language)) return json(req, {error: 'Unsupported language.'}, 400)
-        const authPatch: Record<string, unknown> = { data: { ...user.user_metadata, full_name: name, avatar_url: avatarUrl || user.user_metadata?.avatar_url || null, preferred_language: language || customer.preferred_language || 'ckb' } }
-        if (email && email !== String(user.email || '').toLowerCase()) authPatch.email = email
-        if (phone && phone !== String(user.phone || '')) authPatch.phone = phone
-        const {error: authUpdateError} = await authClient.auth.updateUser(authPatch)
-        if (authUpdateError) return json(req, {error: authUpdateError.message || 'Profile authentication data could not be updated.'}, 400)
+        const change: Record<string, unknown> = {name, preferred_language: language || customer.preferred_language || 'ckb', updated_at: new Date().toISOString()}
+        // What the page showed and the customer left alone stays as it is, also an old number that is not complete.
+        if (typedPhone !== String(customer.phone || customer.phone2 || user.phone || '')) {
+          const phone = importPhone(typedPhone)
+          if (typedPhone && !phone) return json(req, {error: 'ژمارەی مۆبایلەکە تەواو نییە. بۆ نموونە: 0750 123 4567', code: 'profile_phone'}, 400)
+          change.phone = phone
+        }
+        const signInAddress = ownAddress(user.email)
+        if (email !== (ownAddress(customer.email) || signInAddress)) {
+          if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) return json(req, {error: 'ئیمەیڵەکە تەواو نییە. بۆ نموونە: name@example.com', code: 'profile_email'}, 400)
+          change.email = email || null
+        }
+        // Who signs in with an own address confirms a new one by mail. With a GC code the address is only for contact.
+        const confirmAddress = Boolean(signInAddress && email && email !== signInAddress)
+        if (confirmAddress) {
+          const refused = await changeOwnLogin(url, anonKey, authorization, {email})
+          if (refused) {
+            console.error('customer-self address refused', refused.status, refused.code)
+            return json(req, {error: 'ئەم ئیمەیڵە وەرنەگیرا. ئیمەیڵێکی تر بنووسە.', code: 'profile_email'}, 400)
+          }
+        }
         const {data: updatedCustomer, error: customerUpdateError} = await service
           .from('customer_directory')
-          .update({
-            name,
-            phone: phone || null,
-            email: email || null,
-            preferred_language: language || customer.preferred_language || 'ckb',
-            updated_at: new Date().toISOString(),
-          })
+          .update(change)
           .eq('id', customer.id)
           .select('id,code,gc_code,name,email,phone,preferred_language')
           .single()
         if (customerUpdateError) throw customerUpdateError
-        return json(req, {ok: true, profile: updatedCustomer, email_confirmation_required: Boolean(email && email !== String(user.email || '').toLowerCase())})
+        // The login keeps a copy of the name and the language. The directory is what counts.
+        const {error: copyError} = await service.auth.admin.updateUserById(user.id, {user_metadata: {full_name: name, preferred_language: change.preferred_language}})
+        if (copyError) console.error('customer-self login copy failed', copyError.message)
+        return json(req, {ok: true, profile: updatedCustomer, email_confirmation_required: confirmAddress})
       }
 
       if (action === 'update_notification_preferences') {
@@ -991,7 +1010,7 @@ Deno.serve(async (req) => {
         ), b=>b.toString(16).padStart(2,'0')).join('') : null
         const {data: rows, error} = await service.from('quote_requests').insert({
           customer_user_id: user.id,
-          customer_name: customer.name || user.user_metadata?.full_name || user.email || 'Customer',
+          customer_name: customer.name || user.user_metadata?.full_name || ownAddress(user.email) || 'Customer',
           customer_phone: customer.phone || user.phone || null,
           ...content, status:'pending',
           ...(submission ? {submission_id:submission,submission_hash:digest} : {}),
@@ -1144,7 +1163,7 @@ Deno.serve(async (req) => {
         ...item,
         tracking_id:item.tracking_id||item.tracking_number||null,
         customer_gc_code:customer.gc_code||customer.code||null,
-        customer_name:customer.name||user.user_metadata?.full_name||user.email||'Customer',
+        customer_name:customer.name||user.user_metadata?.full_name||ownAddress(user.email)||'Customer',
         status:item.operational_status||item.status||null,
         total_amount:shared?null:item.total_amount,
         paid_amount:shared?null:item.paid_amount,
@@ -1215,12 +1234,12 @@ Deno.serve(async (req) => {
       ok:true,
       profile:{
         id:customer.id,code:customer.gc_code||customer.code||null,
-        name:customer.name||user.user_metadata?.full_name||user.email||'Customer',
-        email:customer.email||user.email||null,phone:customer.phone||customer.phone2||user.phone||null,
+        name:customer.name||user.user_metadata?.full_name||ownAddress(user.email)||'Customer',
+        email:ownAddress(customer.email)||ownAddress(user.email)||null,phone:customer.phone||customer.phone2||user.phone||null,
         whatsapp_phone:customer.whatsapp_phone||customer.phone||customer.phone2||user.phone||null,
         whatsapp_group_name:customer.whatsapp_group_name||(customer.gc_code?String(customer.gc_code).replace(/^GC-/,'Gc-'):null),
         purchase_first_name:customer.purchase_first_name||(customer.gc_code?String(customer.gc_code).replace(/^GC-/,'Gc-'):null),
-        purchase_last_name:customer.purchase_last_name||customer.name||user.user_metadata?.full_name||user.email||'Customer',
+        purchase_last_name:customer.purchase_last_name||customer.name||user.user_metadata?.full_name||ownAddress(user.email)||'Customer',
         preferred_language:customer.preferred_language||user.user_metadata?.preferred_language||'ckb',
         avatar_url:user.user_metadata?.avatar_url||null
       },

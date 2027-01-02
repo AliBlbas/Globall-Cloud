@@ -38,6 +38,7 @@ function moduleAt(path, bindings = {}) {
 const permissions = moduleAt('_shared/roles.ts')
 const identity = moduleAt('_shared/assured-user.ts')
 const market = moduleAt('_shared/iqd-market.ts')
+const phones = moduleAt('_shared/phone.ts')
 let count=0, origins=0
 for (const [slug, verbs] of Object.entries(methods)) {
   let handle, lookups, service, result, forwarded
@@ -58,6 +59,7 @@ for (const [slug, verbs] of Object.entries(methods)) {
       if(id==='../_shared/iqd-market.ts')return market
       if(id==='../_shared/assured-user.ts')return identity
       if(id==='../_shared/roles.ts')return permissions
+      if(id==='../_shared/phone.ts')return phones
       throw Error('Unexpected fixture import '+id)
     },
   })

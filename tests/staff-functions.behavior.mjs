@@ -3278,6 +3278,104 @@ fixtures.staff = savedStaff
   console.warn = realWarn
 }
 
+// ---- customer-self and account-self-password: the customer's own details and password.
+// Both have the customer's token only. Auth is asked directly with it; nobody could save anything before.
+{
+  const realFetch = globalThis.fetch, realError = console.error, savedDir = fixtures.customer_directory
+  const asked = [], GC_LOGIN = 'gc-700@customers.globall-cloud.internal'
+  let answer = [200, { id:'cust1' }]
+  globalThis.fetch = async (url, init = {}) => {
+    asked.push({ url:String(url), method:init.method, key:new Headers(init.headers).get('apikey'), token:new Headers(init.headers).get('authorization'), body:JSON.parse(init.body) })
+    return new Response(JSON.stringify(answer[1]), { status:answer[0], headers:{ 'content-type':'application/json' } })
+  }
+  console.error = () => {}
+  const cs = await load('customer-self'), pw = await load('account-self-password')
+  const post = (h, name, body) => call(h, 'cust1', name, { method:'POST', headers:{ 'content-type':'application/json' }, body:JSON.stringify(body) })
+  const reset = (row = {}, login = {}) => {
+    asked.length = 0; answer = [200, { id:'cust1' }]; fixtures.__writes = []; fixtures.__authAdmin = []; fixtures.__rpc = []
+    delete fixtures.__authAdminError; delete fixtures.__authAdminErrors
+    fixtures.__me = { email:GC_LOGIN, ...login }
+    fixtures.customer_directory = [{ id:'c1', code:'GC-700', gc_code:'GC-700', name:'Shilan', phone:null, phone2:null, email:null, preferred_language:'ckb', auth_user_id:'cust1', is_active:true, ...row }]
+  }
+  const mine = (data) => post(cs, 'customer-self', { action:'update_profile', data:{ full_name:'Shilan', phone:'', email:'', language:'ckb', ...data } })
+  const saved = () => fixtures.__writes.filter(w => w.table === 'customer_directory' && w.op === 'update').map(w => w.v)
+
+  reset()
+  let r = await mine({ full_name:'Shilan Omar', phone:'0750 111 2222', language:'ar' })
+  let [v = {}] = saved()
+  ok('my details: name, number and language are saved', r.status === 200 && r.body.ok === true && r.body.email_confirmation_required === false
+    && v.name === 'Shilan Omar' && v.phone === '+9647501112222' && v.preferred_language === 'ar' && !('email' in v) && saved().length === 1, JSON.stringify([r, v]))
+  ok('my details: a login that is only a GC code is not changed in Auth', asked.length === 0, JSON.stringify(asked))
+  { const copies = fixtures.__authAdmin.filter(a => a.op === 'update')
+    ok('my details: the login keeps a copy of the name and the language, nothing else', copies.length === 1 && copies[0].id === 'cust1'
+      && JSON.stringify(copies[0].attrs) === '{"user_metadata":{"full_name":"Shilan Omar","preferred_language":"ar"}}', JSON.stringify(copies)) }
+
+  reset(); fixtures.__authAdminErrors = [{ message:'temporarily unavailable' }]
+  r = await mine({ full_name:'Shilan Omar' })
+  ok('my details: saved even when the copy in the login cannot be written', r.status === 200 && saved()[0]?.name === 'Shilan Omar', JSON.stringify(r))
+
+  reset()
+  r = await mine({ email:' Shilan@Example.com ' })
+  ok('my details: a contact address is saved at once for somebody who signs in with the GC code', r.status === 200 && saved()[0]?.email === 'shilan@example.com'
+    && r.body.email_confirmation_required === false && asked.length === 0, JSON.stringify([r, saved()]))
+  reset()
+  r = await mine({ email:GC_LOGIN.toUpperCase() })
+  ok('my details: the internal login address is never saved as a contact address', r.status === 200 && !saved()[0]?.email, JSON.stringify([r, saved()]))
+
+  for (const [what, patch, field] of [['an incomplete number',{ phone:'0750 111' },'profile_phone'],['an incomplete address',{ email:'shilan@example' },'profile_email']]) {
+    reset()
+    r = await mine(patch)
+    ok('my details: ' + what + ' is refused at its field and nothing is saved', r.status === 400 && r.body.code === field && !saved().length && !fixtures.__authAdmin.length && !asked.length, JSON.stringify(r))
+  }
+  for (const [what, row, login, shown] of [['in the directory',{ phone:'0750-OLD-12' },{},'0750-OLD-12'],['as the second number',{ phone2:'111 222' },{},'111 222'],['in the login only',{},{ phone:'9647500000009' },'9647500000009']]) {
+    reset(row, login)
+    r = await mine({ phone:shown, full_name:'Shilan Omar' })
+    ok('my details: a number that was there before (' + what + ') stays as it is', r.status === 200 && saved()[0]?.name === 'Shilan Omar' && !('phone' in saved()[0]), JSON.stringify([r, saved()]))
+  }
+  reset({ phone:'+9647501112222', email:'old@example.com' })
+  r = await mine({ phone:'', email:'' })
+  ok('my details: a number and an address can be taken out', r.status === 200 && saved()[0]?.phone === null && saved()[0]?.email === null, JSON.stringify([r, saved()]))
+
+  // Somebody who signs in with an own address: Auth confirms the new one by mail.
+  reset({}, { email:'old@example.com' })
+  r = await mine({ email:'new@example.com' })
+  ok('my details: a new sign-in address is asked of Auth with the customer\'s own token', r.status === 200 && r.body.email_confirmation_required === true && asked.length === 1
+    && asked[0].method === 'PUT' && /\/auth\/v1\/user$/.test(asked[0].url) && asked[0].key === 'anon-key' && asked[0].token === 'Bearer cust1'
+    && JSON.stringify(asked[0].body) === '{"email":"new@example.com"}' && saved()[0]?.email === 'new@example.com', JSON.stringify([r, asked]))
+  reset({}, { email:'old@example.com' })
+  r = await mine({ email:'old@example.com', full_name:'Shilan Omar' })
+  ok('my details: the same sign-in address is not sent again', r.status === 200 && !asked.length && r.body.email_confirmation_required === false && saved()[0]?.name === 'Shilan Omar', JSON.stringify([r, asked]))
+  reset({}, { email:'old@example.com' }); answer = [422, { code:422, error_code:'email_exists', msg:'A user with this email address has already been registered' }]
+  r = await mine({ email:'taken@example.com', full_name:'Shilan Omar' })
+  ok('my details: an address that Auth refuses is said at its field and nothing is saved', r.status === 400 && r.body.code === 'profile_email' && !saved().length && !/registered/.test(r.body.error), JSON.stringify(r))
+
+  reset()
+  r = await call(cs, 'cust1', 'customer-self')
+  ok('the customer page never receives the internal login address', r.status === 200 && r.body.profile.email === null && !JSON.stringify(r.body).includes('customers.globall-cloud.internal'), JSON.stringify(r.body?.profile ?? r))
+  reset({ name:null })
+  r = await call(cs, 'cust1', 'customer-self')
+  ok('also not as a name', r.status === 200 && !JSON.stringify(r.body).includes('customers.globall-cloud.internal'), JSON.stringify(r.body?.profile ?? r))
+
+  reset()
+  r = await post(pw, 'account-self-password', { password:' two words 4821 ' })
+  ok('own password: Auth gets it exactly as typed, with the customer\'s own token', r.status === 200 && r.body.ok === true && asked.length === 1 && asked[0].method === 'PUT'
+    && /\/auth\/v1\/user$/.test(asked[0].url) && asked[0].key === 'anon-key' && asked[0].token === 'Bearer cust1' && JSON.stringify(asked[0].body) === '{"password":" two words 4821 "}', JSON.stringify([r, asked]))
+  for (const [what, reply, status, reason] of [
+    ['well known',[422,{ code:422, error_code:'weak_password', msg:'Password is known to be weak and easy to guess, please choose a different one.', weak_password:{ reasons:['pwned'] } }],400,'known'],
+    ['without digits',[422,{ code:'weak_password', message:'Password should contain at least one character of each: abc, 0123456789.' }],400,undefined],
+    ['refused for another reason',[500,{ msg:'Database error' }],502,undefined]]) {
+    reset(); answer = reply
+    r = await post(pw, 'account-self-password', { password:'welcome123456' })
+    ok('own password: ' + what + ' is not called changed', r.status === status && r.body.ok === undefined && r.body.reason === reason && !/Database|abc/.test(r.body.error), JSON.stringify(r))
+  }
+  reset()
+  r = await post(pw, 'account-self-password', { password:'short' })
+  ok('own password: a short one is refused before Auth is asked', r.status === 400 && !asked.length, JSON.stringify(r))
+
+  globalThis.fetch = realFetch; console.error = realError; delete fixtures.__me
+  fixtures.customer_directory = savedDir; fixtures.__writes = []; fixtures.__authAdmin = []; fixtures.__rpc = []
+}
+
 // ---- super-admin-control: delete a customer, clear numbers, correct invoices (Super Admin only)
 {
   const sa = await load('super-admin-control')

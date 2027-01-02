@@ -13,7 +13,14 @@ const serviceKeyUrl = 'data:text/javascript;base64,'+Buffer.from(built.outputTex
 const market = readFileSync(new URL('../../supabase/functions/_shared/iqd-market.ts', import.meta.url), 'utf8')
 const fx = ts.transpileModule(market, {compilerOptions:{target:'ES2022',module:'ES2022'}})
 export const marketUrl = 'data:text/javascript;base64,' + Buffer.from(fx.outputText).toString('base64')
+const sharedUrl = name => {
+  const text = readFileSync(new URL('../../supabase/functions/_shared/' + name, import.meta.url), 'utf8')
+  return 'data:text/javascript;base64,' + Buffer.from(ts.transpileModule(text, {compilerOptions:{target:'ES2022',module:'ES2022'}}).outputText).toString('base64')
+}
+const phoneUrl = sharedUrl('phone.ts'), ownLoginUrl = sharedUrl('own-login.ts')
 export const linkAssurance = js => js.replaceAll('../_shared/iqd-market.ts',marketUrl)
   .replaceAll('../_shared/service-key.ts', serviceKeyUrl)
   .replaceAll('../_shared/assured-user.ts', assuranceUrl)
   .replaceAll('../_shared/receipt-credits.ts',receiptsUrl)
+  .replaceAll('../_shared/phone.ts',phoneUrl)
+  .replaceAll('../_shared/own-login.ts',ownLoginUrl)

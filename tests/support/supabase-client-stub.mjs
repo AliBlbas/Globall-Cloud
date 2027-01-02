@@ -17,8 +17,11 @@ export function createClient(url, key) {
     auth: { getUser: async () => {
       const t = globalThis.__token
       if (!t) return { data: { user: null }, error: { message: 'no' } }
-      return { data: { user: { id: t, email: t + '@x.test' } }, error: null }
+      // fixtures.__me adds what the signed-in person's login holds (email, phone, user_metadata).
+      return { data: { user: { id: t, email: t + '@x.test', ...fixtures.__me } }, error: null }
     },
+      // As in supabase-js: without a session that the client stored itself, nothing is sent to Auth.
+      updateUser: async () => ({ data: { user: null }, error: { name: 'AuthSessionMissingError', status: 400, message: 'Auth session missing!' } }),
       // Password sign-in (anon client): records the attempt; fixtures.__signInError makes it fail.
       signInWithPassword: async ({ email, password }) => { (fixtures.__signIns ??= []).push({ email, password }); return fixtures.__signInError ? { data: { session: null, user: null }, error: { message: fixtures.__signInError } } : { data: { session: { access_token: 'at:' + email, refresh_token: 'rt:' + email, expires_in: 3600, expires_at: 4102444800, token_type: 'bearer' }, user: { email } }, error: null } },
       // Service-role Auth admin calls are recorded; fixtures.__authUsers holds the users getUserById can find.

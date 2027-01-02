@@ -916,7 +916,9 @@
       byId(id).textContent = value || '';
       byId(id).parentElement.hidden = !value;
     }
-    byId('pwUser').value = profile.email || code;
+    // The name under which a password manager keeps the new password: what the customer signs in with.
+    const login = state.session?.user?.email || '';
+    byId('pwUser').value = /@customers\.globall-cloud\.internal$/i.test(login) ? code : login || code;
   };
 
   const setCount = (key, value) => {
@@ -4146,6 +4148,8 @@
       await load({fresh:true});
     } catch (error) {
       setMsg(msg, error.message, 'error');
+      const field = { profile_phone: 'profPhone', profile_email: 'profEmail' }[error.payload?.code];
+      if (field) byId(field).focus();
     } finally {
       busy(button, false);
     }
@@ -4169,12 +4173,16 @@
       const profile = data().profile || {};
       const email = state.session?.user?.email || '';
       const identifier = profile.code && !/@/.test(email) ? profile.code : (email || profile.code || '');
-      try { await signIn(identifier, current); } catch { throw new Error('وشەی نهێنیی ئێستا هەڵەیە.'); }
+      try { await signIn(identifier, current); } catch (error) {
+        throw new Error([400, 401].includes(error.status) ? 'وشەی نهێنیی ئێستا هەڵەیە.' : friendlyLoginError(error));
+      }
       await callFn('account-self-password', { method: 'POST', body: { password: next }, auth: 'required' });
       form.reset();
       setMsg(msg, 'وشەی نهێنی گۆڕدرا.', 'success');
     } catch (error) {
-      setMsg(msg, error.payload?.reason === 'known' ? ACTIVATE_ERRORS.known_password : error.message || 'گۆڕینی وشەی نهێنی سەرکەوتوو نەبوو.', 'error');
+      const refused = error.payload;
+      setMsg(msg, refused?.reason === 'known' ? ACTIVATE_ERRORS.known_password : ACTIVATE_ERRORS[refused?.code]
+        || (refused ? 'گۆڕینی وشەی نهێنی سەرکەوتوو نەبوو.' : error.message), 'error');
     } finally {
       busy(button, false);
     }
