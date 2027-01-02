@@ -149,4 +149,8 @@ export async function openDock(browser,{role='super_admin',width=390,tab='loads-
 }
 export const X='7a1f0000-0000-4000-8000-0000000000e1';
 export const focused=(p,css)=>p.waitForFunction(c=>document.activeElement?.matches(c),css);
+// A hand scanner that sends no Enter. The device does not wait for the page between two keys, as page.keyboard.type does.
+export const handScan=(page,code)=>page.evaluate(code=>{
+  for(const key of code)document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key,code:(/\d/.test(key)?'Digit':'Key')+key,bubbles:true,cancelable:true}));
+},code);
 export const action=(posts,name)=>posts.filter(x=>x.action===name);

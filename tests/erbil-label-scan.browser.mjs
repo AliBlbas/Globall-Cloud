@@ -3,7 +3,7 @@
 // tests/harness/erbil-dock.mjs; names, codes and numbers are invented.
 import assert from 'node:assert/strict';
 import {launchStaffBrowser,setSiteLanguage} from './harness/staff-page.mjs';
-import {PNG,X,action,focused,openDock,plain} from './harness/erbil-dock.mjs';
+import {PNG,X,action,focused,handScan,openDock,plain} from './harness/erbil-dock.mjs';
 
 const browser=await launchStaffBrowser();
 const JT=n=>'JT5201000000'+String(n).padStart(2,'0');
@@ -208,9 +208,9 @@ try{
   {
     const t=await form({},false), {p,goods}=t;
     await p.locator('#gcerTrack').focus();
-    await p.keyboard.type(JT(1),{delay:5});
+    await handScan(p,JT(1));
     await goods.locator('[data-er-fold=own]',{hasText:JT(1)}).waitFor();
-    await p.keyboard.type(JT(2),{delay:5});
+    await handScan(p,JT(2));
     await goods.locator('[data-er-fold=loose]').waitFor();
     assert.deepEqual([await chips(goods,'own'),await p.locator('#gcerGc').inputValue()],[[JT(1)],'']);
     await p.locator('#gcerGc').fill('1005');
