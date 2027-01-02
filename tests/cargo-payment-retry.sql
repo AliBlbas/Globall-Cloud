@@ -75,4 +75,18 @@ select fixture.check_ok(fixture.collect_market(981,990,1687.5)=(:'market_first':
 select fixture.denied('select fixture.collect_market(982,990,1687.5)','cargo_market_rate_changed','stale market form makes no new receipt');
 select fixture.denied('select fixture.collect_market(981,991,1690)','cargo_payment_request_changed','a retry cannot change the original conversion');
 select fixture.check_ok((select count(*)=1 and min(fx_iqd_per_usd)=1687.50 from public.cargo_payments where request_id in (fixture.id(981),fixture.id(982))),'only the original market payment was written');
+-- The cash book calls a load بار, the word staff and customers use. What is already in the book keeps its text.
+reset role;
+\ir ../supabase/migrations/20270102031116_cash_book_word_for_load.sql
+set local role authenticated;
+select fixture.denied('select public.cargo_void_payment_v1(fixture.id(1),fixture.id(4),''x'')','42501','a signed in customer still cannot void a payment');
+select fixture.denied('select public.cargo_record_payment_v1(''x'',null,null,''x'',null,''USD'',1,null,''cash'',null,null,null)','42501','or record one');
+set local role service_role;
+select fixture.collect(714,note=>'door') as named \gset
+select public.cargo_void_payment_v1((:'named'::jsonb->>'id')::uuid,fixture.id(4),'wrong day') is not null;
+reset role;
+select fixture.check_ok((select array_agg(note order by direction)=array['بار · GC-340 · door','هەڵوەشاندنەوەی پارەی بار · GC-340 · wrong day']
+    and array_agg(amount order by direction)=array[8,8]::numeric[]
+  from public.ledger_cash_entries where source_ref like 'cargo-pay-'||(:'named'::jsonb->>'id')||'%'),
+  'a payment for a load and its reversal say بار');
 rollback;

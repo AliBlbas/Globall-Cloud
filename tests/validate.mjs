@@ -636,6 +636,11 @@ console.log('English digits in the interface')
   if (found.length) fail(`${found.length} interface or server message line(s) use Arabic-Indic or Persian digits instead of 0-9: ${found.join(', ')}`)
   else ok(`${files.length} interface and server files write numbers with English digits`)
 
+  // Customers and staff call a load by one word, بار. Older texts had a second one for the same thing.
+  const oldWord = files.flatMap((file) => read(file).split('\n').flatMap((line, index) => line.includes('کارگۆ') ? [`${file}:${index + 1}`] : []))
+  if (oldWord.length) fail(`${oldWord.length} line(s) say کارگۆ instead of بار: ${oldWord.join(', ')}`)
+  else ok(`${files.length} interface and server files call a load بار`)
+
   // Kurdish and Arabic read right to left, so "from, arrow, to" needs ←. With → the route points back to its start.
   const reversed = files.flatMap((file) => read(file).split('\n')
     .flatMap((line, index) => /[\u0600-\u06FF]\s*→\s*[\u0600-\u06FF]/.test(line) ? [`${file}:${index + 1}`] : []))

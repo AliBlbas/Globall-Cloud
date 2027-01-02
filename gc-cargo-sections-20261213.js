@@ -5,7 +5,7 @@
   /*
    * Staff Console — the cargo sections built on the Loads module (gc-staff-cargo-loads-20261211.js):
    *   بارەکان              a single directory with shortcuts to branch operations
-   *   کارگۆی چین/دوبەی/ئەمریکا  one tab per origin, locked to that region
+   *   بارەکانی چین/دوبەی/ئەمریکا  one tab per origin, locked to that region
    *   بارەکانی هەولێر          loads on the way to and arrived in Erbil, with scan, delivery and accounts
    *   کۆگای چین/دوبەی/ئەمریکا   goods received at that warehouse and not shipped yet
    *   کۆگای هەولێر           goods in Erbil waiting for delivery
@@ -337,7 +337,7 @@
       + '<td>' + kit.U(n0(l.arrived_lines) + '/' + n0(l.lines) + ' · ' + n0(l.delivered_lines)) + '</td>'
       + '<td><button type="button" class="btn primary gl-view-load" aria-label="کردنەوەی بار ' + esc(l.load_code) + '">کردنەوەی بار</button></td></tr>').join('');
     view().innerHTML = '<div class="gl gcs">'
-      + head('هەولێر · ناوەندی کارگۆ', 'بارەکانی هەولێر', 'ئەو بارانەی لە چین، دوبەی و ئەمریکاوە بۆ هەولێر نێردراون. لێرەوە کارتۆن سکان دەکرێت، کاڵا بە وێنە دەگەیەنرێت و حساب وەردەگیرێت.',
+      + head('چین · دوبەی · ئەمریکا ← هەولێر', 'بارەکانی هەولێر', 'ئەو بارانەی لە چین، دوبەی و ئەمریکاوە بۆ هەولێر نێردراون. لێرەوە کارتۆن سکان دەکرێت، کاڵا بە وێنە دەگەیەنرێت و حساب وەردەگیرێت.',
         can.register && window.gcErbilRegister ? '<button type="button" class="btn primary" data-er-new>+ <span>تۆمارکردنی بار لە هەولێر</span></button>' : '')
       + kit.opsBar('erbil')
       + seg('eb', [['shipped', 'لە ڕێگادا', count('shipped')], ['arrived', 'لە هەولێر', count('arrived')], ['closed', 'داخراو', count('closed')]], F.erbil, 'دۆخی بار')
@@ -649,7 +649,7 @@
     const back = () => manifest().catch((e) => fail(e, manifest));
     own('manifest', manifest, 'مانیفێست');
     view().innerHTML = '<div class="gl gcs">'
-      + '<div class="section-head"><div><button class="btn ghost gl-back" data-back>→ مانیفێستی ' + esc(PLACE[R.origin]?.[0] || '') + '</button><div class="eyebrow">مانیفێستی کارگۆ · ' + esc(PLACE[R.origin]?.[0] || '') + ' ← هەولێر</div>'
+      + '<div class="section-head"><div><button class="btn ghost gl-back" data-back>→ مانیفێستی ' + esc(PLACE[R.origin]?.[0] || '') + '</button><div class="eyebrow">' + esc(PLACE[R.origin]?.[0] || '') + ' ← هەولێر</div>'
       + '<h1>مانیفێستی بار ' + kit.ltr(L.load_code) + ' ' + kit.statusPill(L.status, null, L) + ' ' + kit.routeBadge(L) + '</h1>'
       + '<p>کرایەوە ' + kit.day(L.opened_at) + (L.shipped_at ? ' · نێردرا ' + kit.dispatchTime(L.shipped_at) : '') + (L.arrived_at ? ' · گەیشت ' + kit.day(L.arrived_at) : '') + ' · ' + esc(carrier) + '</p></div>'
       + '<div class="actions"><button class="btn primary" data-print>چاپکردن</button><button class="btn" data-xlsx>داگرتنی Excel</button><button class="btn" data-open-load>کردنەوەی بار</button></div></div>'
@@ -664,7 +664,7 @@
       const print = OPS()?.printSheet;
       if (typeof print !== 'function') { kit.toast('چاپکردن ئامادە نییە؛ پەڕەکە نوێ بکەرەوە', 'bad'); return; }
       print('<div class="gco-inv gcs-manifest-print">'
-        + '<header><div class="gco-inv-brand"><img src="/invoice-logo.png" alt=""><div><b>Globall Cloud</b><small>کارگۆ و گواستنەوە · هەولێر</small></div></div>'
+        + '<header><div class="gco-inv-brand"><img src="/invoice-logo.png" alt=""><div><b>Globall Cloud</b><small>بار و گواستنەوە · هەولێر</small></div></div>'
         + '<div class="gco-inv-title"><h2>مانیفێستی بار</h2><small dir="ltr">CARGO MANIFEST</small><span dir="ltr">' + esc(L.load_code) + '</span><span>' + kit.day(new Date().toISOString()) + '</span></div></header>'
         + '<section class="gco-inv-to"><div><small>ڕێگا</small><b>' + esc(route) + '</b></div><div><small>گواستنەوە</small><b dir="ltr">' + esc(carrier) + '</b></div>'
         + '<div><small>نێردرا</small><b>' + kit.dispatchTime(L.shipped_at) + '</b></div>' + (L.arrived_at ? '<div><small>گەیشت</small><b>' + kit.day(L.arrived_at) + '</b></div>' : '') + '</section>'
@@ -712,7 +712,7 @@
   const TABS = ['shipments', 'warehouses', 'loads-china', 'loads-dubai', 'loads-usa', 'loads-erbil', 'wh-china', 'wh-dubai', 'wh-usa', 'wh-erbil', 'manifest'];
 
   async function render(tab, { force = false, warehouses, history } = {}) {
-    if (!K()) throw new Error('بەشی کارگۆ بار نەبوو. پەڕەکە نوێ بکەرەوە.');
+    if (!K()) throw new Error('بەشی بارەکان نەکرایەوە. پەڕەکە نوێ بکەرەوە.');
     renderReceiptHistory = warehouses;
     const kit = K(), S = kit.state;
     // A refresh keeps the load or Erbil page this tab had open.

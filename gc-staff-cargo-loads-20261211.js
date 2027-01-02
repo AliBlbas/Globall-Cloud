@@ -3,7 +3,7 @@
   const uiText = value => window.GCLocale?.text(value) ?? value;
 
   /*
-   * Staff Console — کارگۆ: باری وشکانی، ئاسمانی و دەریایی بۆ هەولێر.
+   * Staff Console — باری وشکانی، ئاسمانی و دەریایی بۆ هەولێر.
    *   Dubai: land, air, sea · China: air, sea · USA: air (all sea loads use CBM)
    * Replaces the "barekra" workbook sheet and the per-customer WhatsApp groups:
    * receive goods at the origin with photos and the parcel's tracking number,
@@ -3376,7 +3376,7 @@
   function fail(err) {
     const v = view();
     if (!v) return;
-    v.innerHTML = '<div class="empty" role="alert"><strong style="color:var(--red)">کارگۆ نەکرایەوە</strong><div style="margin-top:6px">' + esc(kuError(err?.message)) + '</div><button class="btn" data-retry style="margin-top:10px">↻ دووبارە</button></div>';
+    v.innerHTML = '<div class="empty" role="alert"><strong style="color:var(--red)">بارەکان نەکرانەوە</strong><div style="margin-top:6px">' + esc(kuError(err?.message)) + '</div><button class="btn" data-retry style="margin-top:10px">↻ دووبارە</button></div>';
     v.querySelector('[data-retry]')?.addEventListener('click', () => render().catch(fail));
   }
 

@@ -184,7 +184,7 @@ try {
     try {
       await error('ئەم بەشە بار نەبوو', 'light error of a section that cannot load');
       await page.evaluate(() => window.gcStaffLoadsRender());
-      await error('کارگۆ نەکرایەوە', 'light cargo loads error');
+      await error('بارەکان نەکرانەوە', 'light cargo loads error');
       await page.evaluate(() => window.gcStaffLoadTab('manifest'));
       await error('ئەم بەشە نەکرایەوە', 'light cargo section error');
 

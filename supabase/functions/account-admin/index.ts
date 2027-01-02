@@ -1755,7 +1755,7 @@ async function createReceipt(client: SupabaseClient, payload: JsonRecord, files:
   if (error) throw error
   let notificationCreated = false
   if (customer?.auth_user_id) {
-    const { error: notificationError } = await client.from('customer_notifications').insert({ customer_user_id: customer.auth_user_id, shipment_id: shipmentId, kind: 'warehouse_received', title: 'کارگۆکەت لە کۆگا وەرگیرا', body: `کارگۆکەت ${gcCode || batchCode} لە ${location} وەرگیرا. ${uploadedPaths.length} وێنە بەردەستە.`, action_url: shipmentId ? `/tracking-integration.html?id=${encodeURIComponent(shipmentId)}` : null, event_key: `warehouse_received:${row.id}` })
+    const { error: notificationError } = await client.from('customer_notifications').insert({ customer_user_id: customer.auth_user_id, shipment_id: shipmentId, kind: 'warehouse_received', title: 'بارەکەت لە کۆگا وەرگیرا', body: `بارەکەت ${gcCode || batchCode} لە ${location} وەرگیرا. ${uploadedPaths.length} وێنە بەردەستە.`, action_url: shipmentId ? `/tracking-integration.html?id=${encodeURIComponent(shipmentId)}` : null, event_key: `warehouse_received:${row.id}` })
     if (notificationError) console.error('warehouse receipt notification failed', notificationError.message)
     else notificationCreated = true
   }

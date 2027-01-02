@@ -3,7 +3,7 @@
   const uiText = value => window.GCLocale?.text(value) ?? value;
 
   /*
-   * Staff Console — کارگۆ, after the origin:
+   * Staff Console — loads (بار), after the origin:
    *   📥 Erbil check-in: scan every carton (courier label or GC sticker) with a
    *      barcode scanner, the live camera or by typing: "GC-244 · 37 / 150 کارتۆن".
    *      Scans are queued and sent in order, so a fast scanner never loses one.
@@ -4132,7 +4132,7 @@
     const unit = (l) => l.billing_unit === 'cbm' ? (l.cbm == null ? '—' : num(l.cbm, 3) + ' CBM') : (l.weight_kg == null ? '—' : num(l.weight_kg) + ' kg');
     const route = (l) => (kit.MODE[l.mode]?.[3] || '') + ' · ' + kit.oName(l.origin);
     printSheet('<div class="gco-inv">'
-      + '<header><div class="gco-inv-brand"><img src="/invoice-logo.png" alt=""><div><b>Globall Cloud</b><small>کارگۆ و گواستنەوە · هەولێر</small></div></div>'
+      + '<header><div class="gco-inv-brand"><img src="/invoice-logo.png" alt=""><div><b>Globall Cloud</b><small>بار و گواستنەوە · هەولێر</small></div></div>'
       + '<div class="gco-inv-title"><h2>' + (loadId ? 'پسووڵەی بار' : 'کەشفی هەژماری بارەکان') + '</h2><span dir="ltr" translate="no">' + esc(no) + '</span><span>' + day(new Date().toISOString()) + '</span></div></header>'
       + '<section class="gco-inv-to"><div><small>بۆ</small><b>' + (a.customer.gc_code ? '<bdi dir="ltr">' + esc(a.customer.gc_code) + '</bdi> · ' : '') + '<bdi translate="no">' + esc(a.customer.name) + '</bdi>' + '</b>' + (a.customer.whatsapp_phone ? '<span dir="ltr">' + esc(a.customer.whatsapp_phone) + '</span>' : '') + '</div>'
       + (loadId ? '<div><small>بار</small><b dir="ltr">' + esc(loadCode) + '</b><span>' + esc(route(lines[0])) + '</span></div>' : '') + (lines.length && fx && total != null ? '<div><small>نرخی دۆلار</small><b dir="ltr">1$ = ' + esc(num(fx)) + ' IQD</b></div>' : '') + '</section>'
@@ -4289,7 +4289,7 @@
     const tile = (label, value, sub, cls = '') => '<div class="kpi ' + cls + '"><span>' + esc(label) + '</span><strong dir="ltr">' + esc(value) + '</strong>' + (sub ? '<small>' + sub + '</small>' : '') + '</div>';
     const loadRow = (l, cells) => '<tr data-load="' + esc(l.id) + '" tabindex="0"><td><b>' + ltr(l.load_code) + '</b></td><td>' + kit.routeBadge(l) + '</td>' + cells + '</tr>';
     const v = kit.view();
-    v.innerHTML = '<div class="gl gco">' + backBar('📊 داشبۆردی کارگۆ', 'کارگۆ · داشبۆرد · ' + r.today)
+    v.innerHTML = '<div class="gl gco">' + backBar('📊 داشبۆردی بارەکان', 'بارەکان · داشبۆرد · ' + r.today)
       + '<div class="grid-kpi gl-kpi">'
       + tile('ڕیزی وەرگیراوی ئەمڕۆ', num(t.received_today_lines, 0), units(t.received_today_parcels, t.received_today_cartons))
       + tile('بار لە وەرگرتندا', num(t.receiving_loads, 0))
