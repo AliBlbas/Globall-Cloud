@@ -42,7 +42,8 @@ import { assuredUser } from '../_shared/assured-user.ts'
  * payment is reversed there. The dashboard shows receipts per day, loads on
  * the way, what waits in Erbil and, for money roles, profit and debts.
  * A load or goods that the origin could not register are entered in Erbil by a
- * super admin or an admin, already arrived (erbil_register_load, _line).
+ * super admin or an admin, already arrived (erbil_register_load, _line;
+ * erbil_check_labels tells which scanned courier labels are known).
  */
 import { createClient } from 'npm:@supabase/supabase-js@2'
 
@@ -63,6 +64,7 @@ const READ_METHODS = new Set(['barcode', 'ocr', 'manual'])
 // Carton stickers (goods without a courier label) are kept in cargo_parcels too.
 const STICKER_CARRIER = 'GLOBALL CLOUD'
 const MAX_STICKERS = 300
+const MAX_LABELS = 300 // Courier labels that Erbil scans for one save.
 const YES = new Set(['1', 'true', 'on', 'yes'])
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const ITEM_TYPE = /^[A-Z0-9][A-Z0-9 .&/+-]{0,39}$/
@@ -1851,8 +1853,35 @@ async function deleteErbilLoad(admin: any, staff: any, can: Caps, body: any) {
   await audit(admin, staff, 'erbil_load_deleted', load.id, { load_code: load.load_code, origin: originOf(load), mode: modeOf(load) })
   return { deleted: load.id }
 }
-// One customer's goods of one type: the line, a received sticker for every carton, weight, price, photos and the
-// customer's notice in one save. The stickers are named after the save, so sending it again finds the first one.
+// A courier number of a parcel, never one of our stickers or a customer code.
+function labelCode(v: unknown) {
+  const code = cleanTracking(v)
+  if (!code || /^GC(?:N?-|\d+$)/.test(code)) throw bad('Check the scanned labels')
+  return code
+}
+function scannedLabels(v: unknown) {
+  let list: any = null
+  try { list = text(v) ? JSON.parse(String(v)) : [] } catch { /* refused below */ }
+  if (!Array.isArray(list) || list.length > MAX_LABELS) throw bad('Check the scanned labels')
+  const labels = list.map((x: any) => ({ code: labelCode(x?.code), carrier: oneLine(x?.carrier, 40), method: READ_METHODS.has(text(x?.method)) ? text(x.method) : 'manual' }))
+  if (new Set(labels.map((x) => x.code)).size !== labels.length) throw bad('Check the scanned labels')
+  return labels
+}
+async function knownLabels(admin: any, staff: any, codes: string[]) {
+  const { data, error } = await admin.rpc('cargo_erbil_labels_v1', { p_actor: staff.id, p_codes: codes })
+  if (error) throw error
+  if (!Array.isArray(data?.taken) || !Array.isArray(data.owners)) throw new Error('cargo_erbil_labels_v1 returned no lists')
+  return { taken: data.taken, owners: data.owners }
+}
+// Asked while staff scan: which of these parcels are registered already, and which customer announced one in advance.
+async function checkErbilLabels(admin: any, staff: any, can: Caps, body: any) {
+  if (!can.register) throw forbidden('Only a super admin or an admin can register goods in Erbil')
+  const codes = Array.isArray(body.codes) ? [...new Set<string>(body.codes.slice(0, MAX_LABELS + 1).map(labelCode))] : []
+  if (!codes.length || codes.length > MAX_LABELS) throw bad('Check the scanned labels')
+  return await knownLabels(admin, staff, codes)
+}
+// One customer's goods of one type: the line, its scanned parcels, a received sticker for every carton without a label,
+// weight, price, photos and the customer's notice in one save. Sending the same save again finds the first one.
 async function registerErbilLine(admin: any, staff: any, can: Caps, form: FormData) {
   if (!can.register) throw forbidden('Only a super admin or an admin can register goods in Erbil')
   const loadId = uuid(form.get('load_id'), 'Load'), request = uuid(form.get('request'), 'Request')
@@ -1860,6 +1889,8 @@ async function registerErbilLine(admin: any, staff: any, can: Caps, form: FormDa
   const type = itemType(form.get('item_type'))
   const boxes = wholeNumber(form.get('boxes'), 'Boxes', 999)!, pieces = wholeNumber(form.get('pieces'), 'Pieces', 99999)!
   if (boxes + pieces < 1) throw bad('Enter the number of boxes or pieces')
+  const labels = scannedLabels(form.get('labels'))
+  if (labels.length > pieces) throw bad('Each scanned label is one piece')
   const weight = decimal(form.get('weight_kg'), 'Weight', 100000), cbm = cbmValue(form.get('cbm'))
   if (weight === 0 || cbm === 0) throw bad('Weight and CBM must be more than 0')
   const typed = decimal(form.get('rate_usd_per_kg'), 'Price', 10000)
@@ -1876,17 +1907,24 @@ async function registerErbilLine(admin: any, staff: any, can: Caps, form: FormDa
   if (!label) throw bad('GC customer code or customer name is required')
   const price = typed ?? await listedPrice(admin, customer?.id ?? null, originOf(load), modeOf(load), type)
 
-  const batch = request.slice(0, 8), codes = stickerCodes(gc, Math.max(boxes, 1), batch.toUpperCase())
+  const batch = request.slice(0, 8), codes = stickerCodes(gc, labels.length ? boxes : Math.max(boxes, 1), batch.toUpperCase())
   const up = await uploadPhotos(admin, form, `cargo/${loadId}/erbil/${erbilDay()}`, false)
   const dropPhotos = async () => { if (up.paths.length) await admin.storage.from(BUCKET).remove(up.paths) }
-  const { data, error } = await admin.rpc('cargo_erbil_register_line_v1', {
-    p_load: loadId, p_actor: staff.id, p_codes: codes, p_add_to: addTo,
+  const { data, error } = await admin.rpc('cargo_erbil_register_line_v2', {
+    p_load: loadId, p_actor: staff.id, p_codes: codes, p_add_to: addTo, p_labels: labels, p_request: request,
     p_line: { directory_customer_id: customer?.id ?? null, gc_code: gc, customer_label: label, item_type: type, boxes, pieces, weight_kg: weight, cbm,
       rate_usd_per_kg: price, dubai_received_dates: dates, erbil_photos: up.photos },
   })
-  if (error) { await dropPhotos(); throw error }
+  const labelsTaken = (taken: any[]) => new Fail(409, 'These parcels are already registered.', { code: 'labels_taken', taken })
+  if (error) {
+    await dropPhotos()
+    // Someone else may have registered one of these parcels at the same moment.
+    const { taken } = error.code === '23505' && labels.length ? await knownLabels(admin, staff, labels.map((x) => x.code)) : { taken: [] }
+    throw taken.length ? labelsTaken(taken) : error
+  }
+  if (data?.taken?.length) { await dropPhotos(); throw labelsTaken(data.taken) }
   const item = data?.item ?? data?.exists
-  if (!item?.id || item.load_id !== loadId) { await dropPhotos(); throw new Error('cargo_erbil_register_line_v1 returned no line') }
+  if (!item?.id || item.load_id !== loadId) { await dropPhotos(); throw new Error('cargo_erbil_register_line_v2 returned no line') }
   if (data.exists) {
     await dropPhotos()
     throw new Fail(409, 'This customer already has goods of this type on the load.', { code: 'line_exists',
@@ -1903,7 +1941,7 @@ async function registerErbilLine(admin: any, staff: any, can: Caps, form: FormDa
     : await notifyCustomer(admin, item.directory_customer_id ?? null, `cargo:${item.id}:erbil-cartons`, 'cargo_erbil_cartons', 'کارتۆنەکانت گەیشتنە هەولێر',
       `بار ${iso(load.load_code)} · ${iso(item.item_type)} · ${lineQuantity(item)}`)
   if (!again) await audit(admin, staff, 'erbil_line_registered', item.id, { load_id: loadId, load_code: load.load_code, gc_code: gc, item_type: type, boxes, pieces,
-    weight_kg: weight, cbm, photos: up.paths.length, price: price === null ? null : typed === null ? 'list' : 'typed', ...(addTo ? { added: true } : {}) })
+    weight_kg: weight, cbm, photos: up.paths.length, price: price === null ? null : typed === null ? 'list' : 'typed', ...(labels.length ? { labels: labels.length } : {}), ...(addTo ? { added: true } : {}) })
   const now = new Date().toISOString()
   return {
     item: itemOut(item, can), load: loadOut(load, can), ...(again ? { already: true } : {}),
@@ -3725,6 +3763,7 @@ Deno.serve(async (req) => {
     if (action === 'locate_stock') return json(req, { ok: true, ...(await locateStock(admin, staff, can, data)) })
     if (action === 'create_load') return json(req, { ok: true, ...(await createLoad(admin, staff, can, data)) })
     if (action === 'erbil_register_load') return json(req, { ok: true, ...(await registerErbilLoad(admin, staff, can, data)) })
+    if (action === 'erbil_check_labels') return json(req, { ok: true, ...(await checkErbilLabels(admin, staff, can, data)) })
     if (action === 'erbil_delete_load') return json(req, { ok: true, ...(await deleteErbilLoad(admin, staff, can, data)) })
     if (action === 'update_load') return json(req, { ok: true, ...(await updateLoad(admin, staff, can, data)) })
     if (action === 'check_loading_batch') return json(req,{ok:true,results:await loadingBatch(admin,staff,can,data)})
